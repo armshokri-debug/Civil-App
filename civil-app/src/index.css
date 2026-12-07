@@ -559,3 +559,8 @@ progress::-moz-progress-bar { background: var(--teal); }
 @media(prefers-reduced-motion:reduce){.portal-case,.portal-nav-item{transition:none}}
 
 .showcase-return{z-index:2;bottom:auto;top:0;left:0;position:relative;width:fit-content;margin:0 auto 2px;box-shadow:none}.showcase-return .workspace-switch{min-height:32px}
+
+/* Unified architectural shell: role information supplements, never replaces navigation. */
+.role-header-actions{display:flex;align-items:center;gap:4px;flex-shrink:0}.role-header-actions .workspace-switch{display:inline-flex;align-items:center;gap:4px;padding-inline:7px}.role-header-actions svg{width:14px;height:14px}.workspace-label{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.role-summary{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 18px;background:var(--soft);border-radius:18px 34px 18px 24px;margin:12px 0}.role-summary-copy{min-width:0}.role-summary-actions{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}.role-summary-actions button{font-size:.77rem;min-height:44px;background:var(--surface)}.role-summary-actions .primary{background:var(--coral)}.role-summary p{font-size:.82rem}.management-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 0;border-bottom:1px solid var(--line);font-size:.86rem}.role-case .portal-action-row{margin-top:12px}.role-case .portal-event{overflow-wrap:anywhere}
+@media(max-width:600px){.role-summary{align-items:flex-start;flex-direction:column;padding:12px}.role-summary-actions{width:100%;justify-content:flex-start}.role-summary-actions button{flex:1}.role-header-actions .workspace-switch{font-size:.64rem;min-height:32px}.role-header-actions svg{display:none}}

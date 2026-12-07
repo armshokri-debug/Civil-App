@@ -12,3 +12,6 @@ test('role lifecycle, ownership, assignment, approval and handover',()=>{
  assert.ok(get().events.length>=12);
 });
 test('seeded role demo scopes and denial by default',()=>{const d=initialPortal();assert.equal(visibleOrders(admin,d).length,20);assert.equal(new Set(d.orders.map(o=>o.clientId)).size,10);assert.ok(visibleOrders(expert,d).every(o=>o.expert===expert.id||o.team.includes(expert.id)));assert.deepEqual(allowed({role:'admin',id:'invalid'},d.orders[0]),[]);assert.throws(()=>createCase(d,expert,{}));});
+
+import {threadsFor,sendDirect,stageForStatus} from '../src/lib/roles.js';
+test('direct inbox is scoped and expert replies reach the initiating client',()=>{let d=initialPortal();const c={role:'client',id:'c02'},e={role:'expert',id:'d10'};assert.ok(threadsFor(e,d).some(t=>t.client==='c02'));d=sendDirect(d,e,'c02','d10','پاسخ نمونه','2026-12-07T00:00:00Z','TEST-MSG');assert.equal(threadsFor(c,d).find(t=>t.expert==='d10').messages.at(-1).text,'پاسخ نمونه');assert.throws(()=>sendDirect(d,e,'c01','ali','خطا'));assert.throws(()=>sendDirect(d,e,'c03','d10','خطا'));assert.ok(!threadsFor({role:'client',id:'c03'},d).length);assert.equal(stageForStatus('submitted'),2);assert.equal(stageForStatus('done'),3);});

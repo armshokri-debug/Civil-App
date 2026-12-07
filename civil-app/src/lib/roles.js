@@ -68,4 +68,24 @@ export function perform(data,a,id,action,payload={},now=new Date().toISOString()
  return {...data,orders:data.orders.map(x=>x.id===id?next:x)};
 }
 export const portalKey='civil.roles.workspace.v1';
-export function loadPortal(storage){try{const d=JSON.parse(storage.getItem(portalKey));if(d&&Array.isArray(d.orders)&&d.availability)return d;}catch{}return initialPortal();}
+export function loadPortal(storage){try{const d=JSON.parse(storage.getItem(portalKey));if(d&&Array.isArray(d.orders)&&d.availability)return {...d,directMessages:Array.isArray(d.directMessages)?d.directMessages:seedDirectMessages()};}catch{}return {...initialPortal(),directMessages:seedDirectMessages()};}
+
+export const stageForStatus=s=>({requested:0,offered:0,accepted:1,quoted:1,approved:1,working:2,submitted:2,done:3,cancelled:0})[s]??0;
+export const personalKey=a=>'civil.role.personal.v1.'+a.role+'.'+a.id;
+export function seedDirectMessages(){
+ return [{id:'seed-chat-1',client:'c01',expert:'ali',from:'c01',text:'سلام، برای بررسی تابلو برق ویلا چه زمانی امکان بازدید دارید؟',at:'2026-11-29T09:00:00Z'},{id:'seed-chat-2',client:'c01',expert:'ali',from:'ali',text:'سلام، زمان بازدید را پس از بررسی درخواست هماهنگ می‌کنیم.',at:'2026-11-29T09:30:00Z'},{id:'seed-chat-3',client:'c02',expert:'d10',from:'c02',text:'سلام، برای تعویض روشنایی واحد نیاز به راهنمایی دارم.',at:'2026-11-30T10:00:00Z'}];
+}
+export function threadsFor(a,data){
+ if(!validActor(a))return [];
+ const source=Array.isArray(data.directMessages)?data.directMessages:seedDirectMessages();
+ const map=new Map();
+ for(const m of source){if(a.role!=='admin'&&(a.role==='client'?m.client!==a.id:m.expert!==a.id))continue;const key=m.client+':'+m.expert;const t=map.get(key)||{key,client:m.client,expert:m.expert,messages:[]};t.messages.push(m);map.set(key,t);}
+ return [...map.values()];
+}
+export function sendDirect(data,a,client,expert,message,now=new Date().toISOString(),id='MSG-'+crypto.randomUUID()){
+ if(!validActor(a)||a.role==='admin'||!clients.some(c=>c.id===client)||!demoExperts.some(e=>e.id===expert)||(a.role==='client'?a.id!==client:a.id!==expert))throw Error('این گفتگو برای حساب شما مجاز نیست.');
+ const source=Array.isArray(data.directMessages)?data.directMessages:seedDirectMessages();
+ if(a.role==='expert'&&!source.some(m=>m.client===client&&m.expert===expert))throw Error('ابتدا مشتری باید گفتگو را آغاز کند.');
+ const body=text(message);if(!body)throw Error('متن پیام را وارد کنید.');
+ return {...data,directMessages:[...source,{id,client,expert,from:a.id,text:body,at:now}]};
+}
