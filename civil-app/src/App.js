@@ -1,8 +1,8 @@
 import {demoExperts} from './data/demo.js';
 import {categories,experts} from './data/catalog.js';
-import {loadWorkspace,workspaceKey,demoMode,estimate,initial} from './lib/domain.js';
+import {readPersonal,readRole,readMode,saveSnapshot,messages as storageMessages} from './lib/storage.js';
 import {desktopRoutes,mobileRoutes,sectionFor} from './presentation.js';
-import {people,visibleOrders,perform,loadPortal,portalKey,stageForStatus,personalKey} from './lib/roles.js';
+import {visibleOrders,perform,stageForStatus} from './lib/roles.js';
 import {createUi} from './ui/primitives.js';
 import {createViewBoundary} from './ui/ViewBoundary.js';
 import {createShellViews} from './views/shell.js';
@@ -19,7 +19,13 @@ export function createApp(React){
  const ViewContent=({renderView})=>renderView();
  const newDraft=(category='',expert='',kind='service')=>({kind,projectName:'',category,address:'',date:'',budget:'',description:'',expert,photo:''});
  class App extends React.Component{
- constructor(p){super(p);const storage={getItem:key=>window.localStorage.getItem(key)};const demo=p.actor?true:demoMode(storage);let personal=initial();if(p.actor){try{const saved=JSON.parse(storage.getItem(personalKey(p.actor)));if(saved)personal={...personal,...saved};}catch{}personal={...personal,profile:{...personal.profile,name:personal.profile.name||people[p.actor.role].find(x=>x.id===p.actor.id).name}};}this.state={demo,roleData:p.actor?loadPortal(storage):null,roleForm:{text:'',amount:'',expert:'',rating:'5'},thread:'',orderFilter:'all',data:p.actor?personal:loadWorkspace(storage,demo),page:'home',direction:'forward',history:[],query:'',category:'all',sort:'rating',expert:'ali',step:0,draft:newDraft(),order:'',chat:'ali',msg:'',marketQuery:'',marketFilter:'all',area:'150',low:'',high:'',estimateResult:null,aiQuestion:'',aiReply:'',rating:5,review:'',toast:'',storageError:false};
+ constructor(p){
+   super(p);
+   this.storage={getItem:key=>window.localStorage.getItem(key),setItem:(key,value)=>window.localStorage.setItem(key,value)};
+   const demo=p.actor?true:readMode(this.storage);
+   this.personalSnapshot=readPersonal(this.storage,p.actor,demo);
+   this.roleSnapshot=p.actor?readRole(this.storage):null;
+   this.state={demo,roleData:this.roleSnapshot?.data??null,roleForm:{text:'',amount:'',expert:'',rating:'5'},thread:'',orderFilter:'all',data:this.personalSnapshot.data,page:'home',direction:'forward',history:[],query:'',category:'all',sort:'rating',expert:'ali',step:0,draft:newDraft(),order:'',chat:'ali',msg:'',marketQuery:'',marketFilter:'all',area:'150',low:'',high:'',estimateResult:null,aiQuestion:'',aiReply:'',rating:5,review:'',toast:'',storageError:this.personalSnapshot.issue||this.roleSnapshot?.issue||null};
    Object.assign(this,
       createShellViews(this,React,ui),
       createHomeViews(this,React,ui),
@@ -51,11 +57,31 @@ export function createApp(React){
  openSheet=kind=>document.getElementById('civil-'+kind)?.showModal();
  closeSheet=kind=>document.getElementById('civil-'+kind)?.close();
  notify=(toast)=>{this.setState({toast});clearTimeout(this.toastTimer);this.toastTimer=setTimeout(()=>this.setState({toast:''}),3600)};
- commit=(fn)=>this.setState(s=>{const data=fn(s.data);try{localStorage.setItem(this.props.actor?personalKey(this.props.actor):workspaceKey(s.demo),JSON.stringify(data));return {data,storageError:false}}catch{return {data,storageError:true}}});
- switchWorkspace=()=>{const demo=!this.state.demo;let storageError=false;try{localStorage.setItem('civil.workspace.mode',demo?'demo':'clean')}catch{storageError=true}this.setState({demo,storageError,data:loadWorkspace({getItem:key=>localStorage.getItem(key)},demo),page:'home',history:[],orderFilter:'all',query:'',category:'all',step:0,draft:newDraft(),order:'',chat:'ali',msg:'',review:'',toast:''},this.afterNavigation)};
+ storageFailure=issue=>{this.setState({storageError:issue});this.notify(storageMessages[issue]||storageMessages.write);return false;};
+ commit=(fn)=>{
+   let next;
+   try{next=fn(this.personalSnapshot.data);}catch{return this.storageFailure('invalid');}
+   const result=saveSnapshot(this.storage,this.personalSnapshot,next);
+   this.personalSnapshot=result.snapshot;
+   if(!result.ok)return this.storageFailure(result.issue);
+   this.setState({data:next,storageError:this.roleSnapshot?.issue||null});
+   return true;
+ };
+ switchWorkspace=()=>{
+   const demo=!this.state.demo;
+   try{this.storage.setItem('civil.workspace.mode',demo?'demo':'clean');}catch{return this.storageFailure('write');}
+   this.personalSnapshot=readPersonal(this.storage,null,demo);
+   this.setState({demo,storageError:this.personalSnapshot.issue,data:this.personalSnapshot.data,page:'home',history:[],orderFilter:'all',query:'',category:'all',step:0,draft:newDraft(),order:'',chat:'ali',msg:'',review:'',toast:''},this.afterNavigation);
+ };
  get roster(){return this.props.actor||this.state.demo?demoExperts:experts}
  get activeOrders(){return this.props.actor?visibleOrders(this.props.actor,this.state.roleData).map(o=>({...o,stage:stageForStatus(o.status)})):this.state.data.orders}
- saveRole=next=>{try{localStorage.setItem(portalKey,JSON.stringify(next));this.setState({roleData:next,storageError:false});return true;}catch{this.notify('ذخیره اطلاعات ناموفق بود.');return false;}};
+ saveRole=next=>{
+   const result=saveSnapshot(this.storage,this.roleSnapshot,next);
+   this.roleSnapshot=result.snapshot;
+   if(!result.ok)return this.storageFailure(result.issue);
+   this.setState({roleData:next,storageError:this.personalSnapshot.issue||null});
+   return true;
+ };
  roleAction=(id,action)=>{try{const f=this.state.roleForm;if(this.saveRole(perform(this.state.roleData,this.props.actor,id,action,f))){this.setState({roleForm:{text:'',amount:'',expert:'',rating:'5'}});this.notify('عملیات آزمایشی ثبت شد.');}}catch(e){this.notify(e.message)}};
  setRoleField=(key,value)=>this.setState(s=>({roleForm:{...s.roleForm,[key]:value}}));
  openCase=id=>this.go('tracking',{order:id,roleForm:{text:'',amount:'',expert:'',rating:'5'}});
@@ -80,7 +106,7 @@ export function createApp(React){
      h('a',{className:'skip-link',href:'#civil-main'},'رفتن به محتوا'),
      this.header(),
      h('main',{id:'civil-main',className:'main-content page-'+s.page,tabIndex:-1},
-       s.storageError&&h('div',{className:'storage-notice',role:'alert'},'ذخیرهٔ محلی ناموفق بود.'),
+       s.storageError&&h('div',{className:'storage-notice',role:'alert'},storageMessages[s.storageError]||storageMessages.write),
        h('div',{key:s.page,className:'view view-'+s.direction},h(ViewBoundary,{onReset:()=>this.tab('home')},h(ViewContent,{renderView:views[s.page]||this.home}))),
      ),
      el('footer','site-footer',el('span','','CIVIL'),el('small','','نسخهٔ آزمایشی · داده‌های نمونه و ذخیرهٔ محلی')),

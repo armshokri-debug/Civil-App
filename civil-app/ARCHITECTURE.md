@@ -18,3 +18,6 @@ PR runs build, pinned asset verification, Node tests and all 16 Chromium/WebKit 
 5. Select backend architecture only after environment and requirements validation. No real data, real accounts, payment or AI service is introduced by this branch.
 
 This structure is MVC-inspired and idiomatic to the current React demo; it is not a claim that the domain unification or production architecture is finished.
+
+## Checkpoint B — browser persistence
+Versioned, additive top-level schemaVersion preserves the existing keys and data shape. The adapter loads legacy records without writing and upgrades only on a successful mutation. Invalid, newer or unavailable records are not overwritten. Quota errors retain the last committed data; success messages and navigation follow successful writes. A raw-snapshot comparison rejects observed stale writes across tabs, but localStorage is not an atomic multi-tab transaction system; true concurrency and recovery/export remain future gates. Demo/session mode remains local and insecure by design.
