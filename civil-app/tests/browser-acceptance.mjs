@@ -63,6 +63,40 @@ async function check(browserType) {
         }
       };
       await p.goto(base, {waitUntil:'networkidle'});
+      await p.getByRole('heading',{name:'ورود به سیویل'}).waitFor();
+      if(width===390||width===1440){
+        const login=async(role,id)=>{
+          await p.getByRole('button',{name:role,exact:true}).click();
+          await p.getByLabel('حساب نمونه').selectOption(id);
+          await p.getByRole('button',{name:'ورود آزمایشی'}).click();
+          await p.locator('.portal-welcome').waitFor();
+        };
+        const leave=()=>p.getByRole('button',{name:'تغییر حساب',exact:true}).click();
+        const click=label=>p.getByRole('button',{name:label,exact:true}).click();
+        const openCase=async()=>{await p.getByRole('navigation',{name:'منوی نقش'}).getByRole('button',{name:'پرونده‌ها',exact:true}).click();await p.locator('.portal-case').filter({hasText:'گردش کار آزمایشی'}).click();};
+        await login('مشتری','c01');await fitView('client portal');
+        await click('ثبت درخواست جدید');
+        await p.getByLabel('عنوان درخواست').fill('گردش کار آزمایشی');
+        await p.getByLabel('آدرس نمونه').fill('قشم، محل نمونه');
+        await p.getByLabel('شرح درخواست').fill('بررسی و نصب تجهیزات روشنایی نمونه');
+        await click('ثبت درخواست آزمایشی');
+        await p.getByRole('heading',{name:'گردش کار آزمایشی',exact:true}).waitFor();
+        await leave();await login('مشتری','c02');
+        await p.getByRole('navigation',{name:'منوی نقش'}).getByRole('button',{name:'پرونده‌ها',exact:true}).click();
+        assert.equal(await p.locator('.portal-case').filter({hasText:'گردش کار آزمایشی'}).count(),0);
+        await leave();await login('مدیر سیویل','owner-demo');await fitView('admin portal');await openCase();
+        await p.getByLabel('متخصص مسئول').selectOption('d10');await click('تخصیص متخصص');
+        await leave();await login('متخصص','d10');await fitView('expert portal');await openCase();await click('پذیرش کار');
+        await p.getByLabel('قیمت پیشنهادی (تومان)').fill('500000');await click('ارسال پیشنهاد قیمت');
+        await leave();await login('مشتری','c01');await openCase();await click('تأیید قیمت');
+        await leave();await login('متخصص','d10');await openCase();await click('شروع اجرا');
+        await p.getByLabel('متن گزارش یا پیام').fill('گزارش پایان کار آزمایشی');await click('ارسال گزارش پایان کار');
+        await leave();await login('مشتری','c01');await openCase();await click('تأیید تحویل');await click('ثبت امتیاز');
+        await p.getByRole('heading',{name:'نظر مشتری',exact:true}).waitFor();
+        await fitView('completed portal case');
+        await leave();
+      }
+      await p.getByRole('button',{name:'نمایش عمومی نسخه آزمایشی'}).click();
       await heading(/مدیریت هوشمند/).waitFor();
       assert.equal(await p.locator('.project-card').count(),3);
       assert.match(await p.locator('.workspace-label').innerText(),/نمایشی/);
