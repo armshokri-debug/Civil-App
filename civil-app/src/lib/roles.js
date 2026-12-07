@@ -37,10 +37,12 @@ export function createCase(data,a,input,now=new Date().toISOString(),id='CASE-'+
  if(!validActor(a)||a.role!=='client')throw Error('فقط مشتری می‌تواند درخواست ثبت کند.');
  const title=text(input.title,90),description=text(input.description),address=text(input.address,150),category=input.category;
  if(!title||description.length<8||!address||!categories.some(c=>c[0]===category&&!['special','material','estimate'].includes(category)))throw Error('عنوان، خدمت، آدرس و شرح معتبر وارد کنید.');
+ const budget=input.budget==null||input.budget===''?null:Number(input.budget);
+ if(budget!==null&&(!Number.isSafeInteger(budget)||budget<0||budget>1e12))throw Error('بودجه معتبر وارد کنید.');
  const expert=input.expert||'';
  if(expert&&!demoExperts.some(e=>e.id===expert&&e.tags.includes(category)))throw Error('متخصص مناسب انتخاب کنید.');
  if(data.orders.some(o=>o.id===id))throw Error('شناسه تکراری');
- const o={id,title,description,address,category,kind:input.kind==='project'?'project':'service',clientId:a.id,client:clients.find(c=>c.id===a.id).name,expert,team:[],status:expert?'offered':'requested',quote:null,created:now,date:text(input.date,10),photo:typeof input.photo==='string'&&/^data:image\/(jpeg|png|webp);base64,/.test(input.photo)&&input.photo.length<1500000?input.photo:'',demo:true,events:[stamp(a,'create','ثبت درخواست',now)],messages:[],review:null};
+ const o={id,title,description,address,category,kind:input.kind==='project'?'project':'service',...(input.kind==='project'?{projectName:title}:{}),budget,clientId:a.id,client:clients.find(c=>c.id===a.id).name,expert,team:[],status:expert?'offered':'requested',quote:null,created:now,date:text(input.date,10),photo:typeof input.photo==='string'&&/^data:image\/(jpeg|png|webp);base64,/.test(input.photo)&&input.photo.length<1500000?input.photo:'',demo:true,events:[stamp(a,'create','ثبت درخواست',now)],messages:[],review:null};
  return {...data,orders:[o,...data.orders]};
 }
 export function perform(data,a,id,action,payload={},now=new Date().toISOString()){
