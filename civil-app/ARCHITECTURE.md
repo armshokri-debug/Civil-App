@@ -21,3 +21,6 @@ This structure is MVC-inspired and idiomatic to the current React demo; it is no
 
 ## Checkpoint B — browser persistence
 Versioned, additive top-level schemaVersion preserves the existing keys and data shape. The adapter loads legacy records without writing and upgrades only on a successful mutation. Invalid, newer or unavailable records are not overwritten. Quota errors retain the last committed data; success messages and navigation follow successful writes. A raw-snapshot comparison rejects observed stale writes across tabs, but localStorage is not an atomic multi-tab transaction system; true concurrency and recovery/export remain future gates. Demo/session mode remains local and insecure by design.
+
+## Checkpoint C — canonical domain contracts
+A common case transition graph and four-stage compatibility projection remove duplicated state progression. Role permission checks remain required and are independent of showcase simulation. Shared message validation and author normalization preserve old local data and isolate role threads. Existing stored collection shapes remain intact; a single backend message table and transactional authority are future work. See SHARED-PLATFORM-ADR.md for pinned Pure Function reuse candidates and gates.
