@@ -152,6 +152,8 @@ async function check(browserType) {
       await screenshot('-Case');
       await route('متخصصان');
       assert.equal(await p.locator('.expert-card').count(),15);
+      const portraits=await p.locator('.expert-card img.avatar').evaluateAll(async images=>Promise.all(images.map(async im=>{await im.decode();return {src:im.currentSrc,width:im.naturalWidth,height:im.naturalHeight};})));
+      assert.equal(portraits.length,15);assert.equal(new Set(portraits.map(im=>im.src)).size,15);assert.ok(portraits.every(im=>im.width>=512&&im.height>=512));
       await fitView('demo specialists');
       await visibleButton('فضای شخصی').click();
       await heading(/مدیریت هوشمند/).waitFor();
@@ -266,6 +268,10 @@ async function check(browserType) {
       await p.locator('.service-grid').getByRole('button',{name:'تأمین مصالح',exact:true}).click();
       await heading('بازار مصالح').waitFor();
       assert.equal(await p.locator('.product-card').count(),6);
+      const productPhotos=await p.locator('.product-card .product-image img').evaluateAll(async images=>Promise.all(images.map(async im=>{await im.decode();return {src:im.currentSrc,width:im.naturalWidth,height:im.naturalHeight};})));
+      assert.equal(productPhotos.length,6);assert.ok(productPhotos.every(im=>/catalog-.*\.webp$/.test(im.src)&&Math.min(im.width,im.height)>=600));
+      assert.equal(new Set(productPhotos.map(im=>im.src)).size,6);
+      await screenshot('-Market');
       await visibleButton('افزودن به سبد').first().click();
       await fitView('market');
       await p.getByRole('button',{name:/سبد خرید \(/}).click();

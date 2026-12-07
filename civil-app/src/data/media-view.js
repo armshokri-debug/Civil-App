@@ -12,7 +12,8 @@ export function createMedia(React){const h=React.createElement;
  materials:[['path',{d:'M15 50 55 27l43 24-40 23z',fill:'#C4B39A'}],['path',{d:'M15 50v23l43 24V74z',fill:'#D8C7AD'}],['path',{d:'M58 74 98 51v23L58 97z',fill:'#EADBCD'}],['path',{d:'M35 37 78 61M36 62v23M77 62v23',fill:'none'}]]
  };
  const illustration=(kind,cls='',alt='')=>h('svg',{className:'material-visual '+cls,viewBox:'0 0 120 120',role:alt?'img':undefined,'aria-label':alt||undefined,'aria-hidden':alt?undefined:true,xmlns:'http://www.w3.org/2000/svg'},h('rect',{x:0,y:0,width:120,height:120,rx:16,fill:'#EFE7DB'}),h('g',{stroke:'#234C4C',strokeWidth:2.1,strokeLinejoin:'round',strokeLinecap:'round'},...(paths[kind]||paths.work).map(([tag,props],i)=>h(tag,{...props,key:i}))));
- const photo=(id,cls='',alt='')=>illustrationKinds[id]?illustration(illustrationKinds[id],cls,alt):h('img',{className:cls,src:'./assets/'+photoName(id)+'.webp',alt,loading:'lazy',decoding:'async'});
+ const catalogIds=new Set(['cement','steel','tile','paint','pipe','block']);
+ const photo=(id,cls='',alt='')=>catalogIds.has(id)?h('img',{className:cls,src:'./assets/catalog-'+id+'.webp',alt:alt?'تصویر نمونهٔ نوع '+alt:'',loading:'lazy',decoding:'async'}):id==='materials'?h('img',{className:cls,src:'./assets/materials.webp',alt,loading:'lazy',decoding:'async'}):illustrationKinds[id]?illustration(illustrationKinds[id],cls,alt):h('img',{className:cls,src:'./assets/'+photoName(id)+'.webp',alt,loading:'lazy',decoding:'async'});
  const orderImage=(order,cls,alt)=>{const media=seedMedia(order);return !media?null:media.kind?illustration(media.kind,cls,alt):h('img',{src:media.src,className:cls,alt,loading:'lazy',decoding:'async'});};
  return {photo,orderImage,illustration};
 }
