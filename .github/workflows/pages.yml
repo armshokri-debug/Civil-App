@@ -13,7 +13,13 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 18
+    timeout-minutes: 25
+    container:
+      image: mcr.microsoft.com/playwright:v1.58.2-noble
+      options: --ipc=host
+    env:
+      PLAYWRIGHT_BROWSERS_PATH: /ms-playwright
+      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -30,13 +36,16 @@ jobs:
           npm run build -- --base=./
           test -f dist/index.html
           test -f dist/assets/villa.webp
-      - name: Validate mobile and desktop UI in Chromium and WebKit
-        timeout-minutes: 12
+      - name: Prepare pinned Playwright client and verify preinstalled browsers
+        timeout-minutes: 4
         working-directory: civil-app
         run: |
           npm install --no-save --package-lock=false --no-audit --no-fund playwright@1.58.2
-          npx playwright install --with-deps chromium webkit
-          CIVIL_SCREENSHOTS=../civil-ui-captures node tests/browser-acceptance.mjs
+          node --input-type=module -e "import {chromium,webkit} from 'playwright'; import {existsSync} from 'node:fs'; for(const b of [chromium,webkit]){if(!existsSync(b.executablePath())) throw Error('Missing preinstalled '+b.name()); console.log('READY '+b.name());}"
+      - name: Validate mobile and desktop UI in Chromium and WebKit
+        timeout-minutes: 12
+        working-directory: civil-app
+        run: CIVIL_SCREENSHOTS=../civil-ui-captures node tests/browser-acceptance.mjs
       - name: Save actual responsive UI screenshots
         if: always()
         uses: actions/upload-artifact@v4

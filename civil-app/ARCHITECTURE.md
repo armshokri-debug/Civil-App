@@ -27,3 +27,6 @@ A common case transition graph and four-stage compatibility projection remove du
 
 ## Checkpoint D — first shared-core extraction
 Portable backup encryption/checksum code is extracted from a pinned Pure Function revision into scripts/core, with synthetic interoperability and failure tests. No UI, domain, database, secret, server, email, or deployment changes. This is a tested-candidate library, not an operational backup system.
+
+## CI environment reliability
+Run 47857156344 passed all 29 unit tests, including the four imported crypto tests, but exhausted its 12-minute browser step downloading Ubuntu OS packages before any browser acceptance test started. Use the official Playwright v1.58.2-noble image, matching the existing pinned client version, with preinstalled browser binaries and OS dependencies. Separate client/preflight and browser execution budgets; preserve all 16 browser configurations, the asset gate and deployment conditions. Container pull remains an external dependency; no browser test is skipped.
