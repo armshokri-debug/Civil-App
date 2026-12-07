@@ -1,0 +1,77 @@
+name: Civil App CI and Pages
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: civil-pages
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      ready: ${{ steps.source.outputs.ready }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Recover original source archive
+        id: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -f civil-app/package.json ]]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+            echo "imported=false" >> "$GITHUB_OUTPUT"
+          elif [[ -f Civil-App-Source.zip ]]; then
+            echo "93f9641b75fe0b2ad9edad9ffd0a28f60dd047d5bfc304c518987442e17bb28b  Civil-App-Source.zip" | sha256sum -c -
+            unzip -q Civil-App-Source.zip
+            test -f civil-app/package.json
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+            echo "imported=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Upload the original Civil-App-Source.zip to the repository root."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-node@v4
+        if: steps.source.outputs.ready == 'true'
+        with:
+          node-version: '22'
+      - name: Install dependencies and validate React build
+        if: steps.source.outputs.ready == 'true'
+        working-directory: civil-app
+        run: |
+          if [ -f package-lock.json ]; then npm ci; else npm install --no-audit --no-fund; fi
+          npm test
+          npm run build -- --base=./
+          test -f dist/index.html
+          test -f dist/assets/villa.webp
+      - name: Preserve editable source and lockfile
+        if: steps.source.outputs.imported == 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add civil-app
+          git commit -m "Import verified Civil App source and dependency lockfile"
+          git push origin HEAD:main
+      - name: Upload validated Pages site
+        if: steps.source.outputs.ready == 'true'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: civil-app/dist
+  deploy:
+    if: needs.build.outputs.ready == 'true'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy validated demo
+        id: deployment
+        uses: actions/deploy-pages@v4
