@@ -26,7 +26,5 @@ export const homeServices = [
   ['categories', 'خدمات فنی', 'wrench'],
   ['experts', 'انتخاب متخصص', 'users'],
   ['market', 'تأمین مصالح', 'hardhat'],
-  ['ai', 'دستیار پروژه', 'spark'],
   ['request', 'درخواست خدمت', 'orders'],
-  ['favorites', 'علاقه‌مندی‌ها', 'heart'],
 ];

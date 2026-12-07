@@ -54,6 +54,7 @@ async function check(browserType) {
       const nav = p.getByRole('navigation', {name: width >= 980 ? 'منوی دسکتاپ' : 'منوی موبایل'});
       const profile = () => width >= 980 ? visibleButton('حساب کاربری').click() : visibleButton('پروفایل', nav).click();
       const home = () => visibleButton('خانه', nav).click();
+      const route=async label=>{if(width>=600){await visibleButton(label,p.getByRole('navigation',{name:'منوی دسکتاپ'})).click();}else if(['خانه','پروژه‌ها','متخصصان','پیام‌ها','پروفایل'].includes(label)){await visibleButton(label,p.getByRole('navigation',{name:'منوی موبایل'})).click();}else{await visibleButton('منوی بیشتر').click();await visibleButton(label,p.getByRole('dialog',{name:'منوی CIVIL'})).click();}};
       const fitView = view => fit(p, name+' '+width+' '+view);
       const screenshot = async suffix => {
         if (captures && names[width] && name === 'chromium') {
@@ -69,7 +70,7 @@ async function check(browserType) {
       assert.equal(await p.locator('.portal-role').count(),3);
       assert.equal(await p.locator('.portal-login-form h1').count(),1);
       if(width===390||width===1440){
-        const top=p.getByRole('navigation',{name:'منوی دسکتاپ'});
+        const navigateRoute=route;
         const login=async(role,id)=>{
           await p.getByRole('button',{name:role,exact:true}).click();
           await p.getByLabel('حساب نمونه').selectOption(id);
@@ -79,21 +80,21 @@ async function check(browserType) {
           assert.equal(await p.locator('.site-header').count(),1);
           await fitView(role+' unified home');
           await screenshot('-'+id+'-Home');
-          assert.equal(await p.locator('.service-grid .service-tile').count(),8);
+          assert.equal(await p.locator('.service-grid .service-tile').count(),6);
           for(const [route,title] of [['خدمات','دسته‌بندی خدمات'],['متخصصان','متخصصان ساختمان'],['بازار مصالح','بازار مصالح']]){
-            await visibleButton(route,top).click();await heading(title).waitFor();await fitView(role+' '+route);
+            await navigateRoute(route);await heading(title).waitFor();await fitView(role+' '+route);
           }
-          await visibleButton('خانه',top).click();
+          await route('خانه');
           await p.locator('.service-grid').getByRole('button',{name:'برآورد هزینه',exact:true}).click();
           await heading('برآورد هزینه').waitFor();
-          await visibleButton('خانه',top).click();
-          await p.locator('.service-grid').getByRole('button',{name:'دستیار پروژه',exact:true}).click();
+          await route('خانه');
+          await p.locator('.assistant-entry').click();
           await heading('دستیار پروژه').waitFor();
-          await visibleButton('خانه',top).click();
+          await route('خانه');
         };
         const leave=()=>p.getByRole('button',{name:'تغییر حساب',exact:true}).click();
         const click=label=>p.getByRole('button',{name:label,exact:true}).click();
-        const openOrders=()=>visibleButton('پروژه‌ها',top).click();
+        const openOrders=()=>route('پروژه‌ها');
         const openCase=async()=>{await openOrders();await p.locator('.order-card').filter({hasText:'گردش کار آزمایشی'}).click();};
         await login('مشتری','c01');await fitView('client unified home');
         await p.locator('.hero').getByRole('button',{name:'ثبت پروژه',exact:true}).click();
@@ -128,14 +129,19 @@ async function check(browserType) {
       assert.equal(await p.locator('.project-card').count(),3);
       assert.match(await p.locator('.workspace-label').innerText(),/نمایشی/);
       const header=p.locator('.site-header');
-      const spacing=await p.locator('.site-header .desktop-nav').evaluate(nav=>{const h=nav.closest('.site-header');const box=h.getBoundingClientRect(),n=nav.getBoundingClientRect(),bar=h.querySelector('.workspace-bar').getBoundingClientRect();const buttons=[...nav.querySelectorAll('button')].filter(e=>e.getBoundingClientRect().width>0).map(e=>e.getBoundingClientRect());return {top:n.top-box.top,bottom:bar.top-n.bottom,heights:buttons.map(x=>x.height),gap:parseFloat(getComputedStyle(nav).columnGap)};});
-      assert.ok(spacing.top>=8&&spacing.bottom>=5&&spacing.gap>=4,'Header spacing '+JSON.stringify(spacing));
+      const spacing=await p.locator(width>=600?'.site-header .desktop-nav':'.bottom-nav').evaluate(nav=>{const h=document.querySelector('.site-header');const box=h.getBoundingClientRect(),n=nav.getBoundingClientRect(),bar=h.querySelector('.workspace-bar').getBoundingClientRect();const buttons=[...nav.querySelectorAll('button')].filter(e=>e.getBoundingClientRect().width>0).map(e=>e.getBoundingClientRect());return {top:n.top-box.top,bottom:bar.top-n.bottom,heights:buttons.map(x=>x.height),gap:parseFloat(getComputedStyle(nav).columnGap)};});
+      if(width>=600)assert.ok(spacing.top>=8&&spacing.bottom>=5&&spacing.gap>=4,'Header spacing '+JSON.stringify(spacing));
+      else assert.ok(spacing.gap>=3,'Mobile bottom navigation spacing');
       assert.ok(spacing.heights.every(h=>h>=44&&Math.abs(h-spacing.heights[0])<1),'Navigation touch targets');
       await fitView('showcase home');
+      const galleryAssets=await p.evaluate(async()=>Promise.all(['gallery-villa','gallery-residence','gallery-courtyard'].map(async name=>{const im=new Image();im.src='./assets/'+name+'.webp';await im.decode();return {name,width:im.naturalWidth,height:im.naturalHeight};})));
+      assert.ok(galleryAssets.every(im=>im.width>=1200&&im.height>=600),'Gallery high-resolution source: '+JSON.stringify(galleryAssets));
+      assert.equal(await p.locator('.hero-sculpture').count(),1);
+      assert.equal(await p.locator('.assistant-entry').count(),1);
       await screenshot('-Showcase');
       await p.evaluate(()=>window.scrollTo(0,500));
       assert.ok(Math.abs((await header.boundingBox()).y)<2,'header must remain sticky');
-      await p.getByRole('navigation',{name:'منوی دسکتاپ'}).getByRole('button',{name:'پروژه‌ها',exact:true}).click();
+      await route('پروژه‌ها');
       assert.equal(await p.locator('.order-card').count(),20);
       await p.locator('.order-filters').getByRole('button',{name:'پروژه‌ها',exact:true}).click();
       assert.equal(await p.locator('.order-card').count(),8);
@@ -144,7 +150,7 @@ async function check(browserType) {
       assert.ok(await p.locator('.case-team .team-member').count()>=2);
       await fitView('demo case');
       await screenshot('-Case');
-      await p.getByRole('navigation',{name:'منوی دسکتاپ'}).getByRole('button',{name:'متخصصان',exact:true}).click();
+      await route('متخصصان');
       assert.equal(await p.locator('.expert-card').count(),15);
       await fitView('demo specialists');
       await visibleButton('فضای شخصی').click();
@@ -180,7 +186,7 @@ async function check(browserType) {
       assert.ok(imageBytes > 0 && imageBytes < 220_000, 'Hero image byte budget: '+imageBytes);
       await imageResponse.dispose();
       if (width === 320) assert.equal(typography.reduced, 'none');
-      assert.equal(await p.locator('.service-grid .service-tile').count(),8);
+      assert.equal(await p.locator('.service-grid .service-tile').count(),6);
       assert.equal(await p.locator('.expert-strip .expert-card').count(),3);
       await fitView('home');
       await screenshot('');
@@ -266,6 +272,9 @@ async function check(browserType) {
       await heading('سبد خرید').waitFor();
       await fitView('cart');
       await profile();
+      await visibleButton('علاقه‌مندی‌ها').click();
+      await heading('علاقه‌مندی‌ها').waitFor();
+      await profile();
       await visibleButton('سفارش‌ها').click();
       assert.equal(await p.locator('.order-card').count(),2);
       await fitView('orders');
@@ -287,7 +296,7 @@ async function check(browserType) {
       await p.locator('.estimate-result').waitFor();
       await fitView('estimate');
       await home();
-      await p.locator('.service-grid').getByRole('button',{name:'دستیار پروژه',exact:true}).click();
+      await p.locator('.assistant-entry').click();
       await p.getByRole('textbox',{name:'سؤال'}).fill('هزینه ساخت');
       await visibleButton('ارسال').click();
       await p.getByText(/برای برآورد، زیربنا و نرخ معتبر/).waitFor();
