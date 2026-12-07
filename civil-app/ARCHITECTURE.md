@@ -1,0 +1,20 @@
+# CIVIL — Foundation / decision record 001
+Baseline: 5bede95493f43b61effc2ed67d01781c9409112b. This branch is a refactor of the existing local demonstration, not production authentication.
+
+## Layers
+- Model: existing pure domain modules `lib/domain.js` and `lib/roles.js`, catalog and seed data. Keep behavior and persistence keys stable during view extraction.
+- Controller: `App.js` owns the current React state, navigation, actions and persistence integration.
+- Views: `views/` exposes feature-group view factories receiving the controller and shared UI primitives explicitly. No new routes, buttons, styles or dependencies.
+- UI primitives: `ui/primitives.js`. A view-local error boundary retains the navigation shell on render errors.
+
+## Release gate
+PR runs build, pinned asset verification, Node tests and all 16 Chromium/WebKit configurations without deploying or writing to the repository. Only a successful main build can deploy. Existing local media assets are content-pinned. Import scripts remain available for intentional offline/manual asset updates followed by an explicit review of the manifest. No source recovery or network media import inside CI.
+
+## Next gates
+1. Validate this extraction and inspect responsive screenshot artifacts.
+2. Introduce a version-aware storage adapter, migration tests and explicit write-failure handling; preserve existing local data.
+3. Consolidate case and messaging domain rules with a compatibility adapter, then separate controllers from view event handlers.
+4. Consolidate CSS and responsive media derivatives with visual-regression evidence.
+5. Select backend architecture only after environment and requirements validation. No real data, real accounts, payment or AI service is introduced by this branch.
+
+This structure is MVC-inspired and idiomatic to the current React demo; it is not a claim that the domain unification or production architecture is finished.
