@@ -30,12 +30,31 @@ async function fit(page, context) {
   assert.ok(size.content <= size.layout + 1, context + ' horizontal overflow: ' + JSON.stringify(size));
 }
 
+// Lazy images outside the viewport may never start loading during decode().
+// Force loading in this test only, and bound every decode with a useful error.
+async function verifyPhotos(locator) {
+  return locator.evaluateAll(async images => Promise.all(images.map(async im => {
+    im.loading = 'eager';
+    let timer;
+    try {
+      await Promise.race([
+        im.decode(),
+        new Promise((_, reject) => {
+          timer = setTimeout(() => reject(new Error('Image decode timeout: ' + im.src)), 12000);
+        }),
+      ]);
+      return {src: im.currentSrc, width: im.naturalWidth, height: im.naturalHeight};
+    } finally { clearTimeout(timer); }
+  })));
+}
+
 async function check(browserType) {
   const name = browserType.name();
   const executablePath = name === 'chromium' ? process.env.CIVIL_CHROMIUM_PATH : undefined;
   const browser = await browserType.launch({headless: true, executablePath});
   try {
     for (const width of widths) {
+      console.log('START '+name+' '+width+'px');
       const tablet = width === 768 || width === 1024;
       const mobile = width < 600;
       const context = await browser.newContext({
@@ -152,7 +171,7 @@ async function check(browserType) {
       await screenshot('-Case');
       await route('متخصصان');
       assert.equal(await p.locator('.expert-card').count(),15);
-      const portraits=await p.locator('.expert-card img.avatar').evaluateAll(async images=>Promise.all(images.map(async im=>{await im.decode();return {src:im.currentSrc,width:im.naturalWidth,height:im.naturalHeight};})));
+      const portraits=await verifyPhotos(p.locator('.expert-card img.avatar'));
       assert.equal(portraits.length,15);assert.equal(new Set(portraits.map(im=>im.src)).size,15);assert.ok(portraits.every(im=>im.width>=512&&im.height>=512));
       await fitView('demo specialists');
       await visibleButton('فضای شخصی').click();
@@ -268,7 +287,7 @@ async function check(browserType) {
       await p.locator('.service-grid').getByRole('button',{name:'تأمین مصالح',exact:true}).click();
       await heading('بازار مصالح').waitFor();
       assert.equal(await p.locator('.product-card').count(),6);
-      const productPhotos=await p.locator('.product-card .product-image img').evaluateAll(async images=>Promise.all(images.map(async im=>{await im.decode();return {src:im.currentSrc,width:im.naturalWidth,height:im.naturalHeight};})));
+      const productPhotos=await verifyPhotos(p.locator('.product-card .product-image img'));
       assert.equal(productPhotos.length,6);assert.ok(productPhotos.every(im=>/catalog-.*\.webp$/.test(im.src)&&Math.min(im.width,im.height)>=600));
       assert.equal(new Set(productPhotos.map(im=>im.src)).size,6);
       await screenshot('-Market');

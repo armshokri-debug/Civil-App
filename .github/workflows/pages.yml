@@ -7,10 +7,11 @@ permissions:
   contents: read
 concurrency:
   group: civil-pages
-  cancel-in-progress: false
+  cancel-in-progress: true
 jobs:
   build:
     runs-on: ubuntu-24.04
+    timeout-minutes: 18
     permissions:
       contents: write
     outputs:
@@ -57,6 +58,7 @@ jobs:
           test -f dist/index.html
           test -f dist/assets/villa.webp
       - name: Validate mobile and desktop UI in Chromium and WebKit
+        timeout-minutes: 12
         if: steps.source.outputs.ready == 'true'
         working-directory: civil-app
         run: |
