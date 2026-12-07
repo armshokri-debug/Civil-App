@@ -64,6 +64,27 @@ async function check(browserType) {
       };
       await p.goto(base, {waitUntil:'networkidle'});
       await heading(/مدیریت هوشمند/).waitFor();
+      assert.equal(await p.locator('.project-card').count(),3);
+      assert.match(await p.locator('.workspace-label').innerText(),/نمایشی/);
+      const header=p.locator('.site-header');
+      await p.evaluate(()=>window.scrollTo(0,500));
+      assert.ok(Math.abs((await header.boundingBox()).y)<2,'header must remain sticky');
+      await p.getByRole('navigation',{name:'منوی دسکتاپ'}).getByRole('button',{name:'پروژه‌ها',exact:true}).click();
+      assert.equal(await p.locator('.order-card').count(),20);
+      await p.locator('.order-filters').getByRole('button',{name:'پروژه‌ها',exact:true}).click();
+      assert.equal(await p.locator('.order-card').count(),8);
+      await p.locator('.order-card').first().click();
+      await heading('پیگیری پروژه').waitFor();
+      assert.ok(await p.locator('.case-team .team-member').count()>=2);
+      await fitView('demo case');
+      await p.getByRole('navigation',{name:'منوی دسکتاپ'}).getByRole('button',{name:'متخصصان',exact:true}).click();
+      assert.equal(await p.locator('.expert-card').count(),15);
+      await fitView('demo specialists');
+      await visibleButton('فضای شخصی').click();
+      await heading(/مدیریت هوشمند/).waitFor();
+      assert.equal(await p.locator('.project-card').count(),0);
+      await p.reload({waitUntil:'networkidle'});
+      await heading(/مدیریت هوشمند/).waitFor();
       const typography = await p.evaluate(async () => {
         const font = await document.fonts.load('700 16px Vazirmatn', 'پروژه‌های ساختمانی');
         const hero = document.querySelector('.hero-photo img');

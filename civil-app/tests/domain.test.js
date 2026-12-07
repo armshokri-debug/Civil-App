@@ -9,3 +9,7 @@ test('named projects reuse the request lifecycle without changing legacy service
   assert.equal(project.projectName,'ویلای ساحلی');
   assert.equal(advance(project).kind,'project');
 });
+
+import {loadWorkspace,workspaceKey} from '../src/lib/domain.js';
+import {demoExperts} from '../src/data/demo.js';
+test('showcase data is isolated and coherent',()=>{const personal={...initial(),orders:[{id:'personal'}]};const store={getItem:k=>k===workspaceKey(false)?JSON.stringify(personal):null};const data=loadWorkspace(store,true);assert.equal(data.orders.length,20);assert.equal(demoExperts.length,15);assert.equal(new Set(data.orders.map(o=>o.client)).size,10);assert.equal(data.orders.filter(o=>o.kind==='project').length,8);assert.ok(data.orders.every(o=>o.demo&&demoExperts.some(e=>e.id===o.expert)&&o.team.every(id=>demoExperts.some(e=>e.id===id))));assert.equal(loadWorkspace(store,false).orders[0].id,'personal');assert.ok(data.orders.filter(o=>o.stage===3).every(o=>data.reviews[o.id]));});
