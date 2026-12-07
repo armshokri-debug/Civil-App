@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: write
     outputs:
@@ -48,6 +48,13 @@ jobs:
           npm run build -- --base=./
           test -f dist/index.html
           test -f dist/assets/villa.webp
+      - name: Validate mobile and desktop UI in Chromium and WebKit
+        if: steps.source.outputs.ready == 'true'
+        working-directory: civil-app
+        run: |
+          npm install --no-save --package-lock=false --no-audit --no-fund playwright@1.58.2
+          npx playwright install --with-deps chromium webkit
+          node tests/browser-acceptance.mjs
       - name: Preserve editable source and lockfile
         if: steps.source.outputs.imported == 'true'
         run: |
