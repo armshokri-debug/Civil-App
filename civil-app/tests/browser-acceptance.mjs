@@ -1,86 +1,202 @@
 import assert from 'node:assert/strict';
+import { mkdir } from 'node:fs/promises';
+import { join } from 'node:path';
 import { chromium, webkit } from 'playwright';
 import { spawn } from 'node:child_process';
-const port = 4173;
-const base = 'http://127.0.0.1:'+port;
-const server = spawn(process.execPath,['node_modules/vite/bin/vite.js','preview','--host','127.0.0.1','--port',String(port),'--strictPort'],{stdio:'inherit'});
+
+const live = process.env.CIVIL_TEST_URL;
+const base = live || 'http://127.0.0.1:4173';
+const captures = process.env.CIVIL_SCREENSHOTS;
+const browsers = [chromium, webkit].filter(browser => !process.env.CIVIL_BROWSER || browser.name() === process.env.CIVIL_BROWSER);
+assert.ok(browsers.length, 'Unknown CIVIL_BROWSER');
+const widths = [320, 375, 390, 430, 768, 1024, 1280, 1440];
+const names = {390: 'Mobile', 768: 'Tablet', 1440: 'Desktop'};
+const server = live ? null : spawn(process.execPath, [
+  'node_modules/vite/bin/vite.js', 'preview', '--host', '127.0.0.1', '--port', '4173', '--strictPort',
+], {stdio: 'inherit'});
+
 async function ready() {
-  for (let i=0;i<80;i++) {
+  for (let attempt = 0; attempt < 60; attempt++) {
     try { if ((await fetch(base)).ok) return; } catch {}
-    await new Promise(resolve=>setTimeout(resolve,250));
+    await new Promise(resolve => setTimeout(resolve, 250));
   }
-  throw Error('Preview server unavailable');
+  throw Error('CIVIL unavailable at ' + base);
 }
+
 async function fit(page, context) {
-  const size=await page.evaluate(()=>({window:innerWidth,document:document.documentElement.scrollWidth}));
-  assert.ok(size.document<=size.window+1,context+' horizontal overflow: '+JSON.stringify(size));
+  const size = await page.evaluate(() => ({
+    layout: document.documentElement.clientWidth, content: document.documentElement.scrollWidth,
+  }));
+  assert.ok(size.content <= size.layout + 1, context + ' horizontal overflow: ' + JSON.stringify(size));
 }
-async function check(browserType,name) {
-  const browser=await browserType.launch({headless:true});
+
+async function check(browserType) {
+  const name = browserType.name();
+  const executablePath = name === 'chromium' ? process.env.CIVIL_CHROMIUM_PATH : undefined;
+  const browser = await browserType.launch({headless: true, executablePath});
   try {
-    for(const width of [320,375,430,768,1280]){
-      const context=await browser.newContext({viewport:{width,height:width>700?900:812},deviceScaleFactor:width>700?1:2,isMobile:width<700,hasTouch:width<700});
-      const p=await context.newPage();
-      const errors=[];
-      p.on('pageerror',e=>errors.push(String(e)));
-      await p.goto(base,{waitUntil:'networkidle'});
-      await p.getByText('سیویل قشم',{exact:true}).filter({visible:true}).waitFor();
-      const font=await p.evaluate(async()=>{
-        const loaded=await document.fonts.load('700 16px Vazirmatn','سیویل قشم');
-        await document.fonts.ready;
-        return {available:loaded.length>0&&loaded.every(f=>f.status==='loaded'),family:getComputedStyle(document.body).fontFamily};
+    for (const width of widths) {
+      const tablet = width === 768 || width === 1024;
+      const mobile = width < 600;
+      const context = await browser.newContext({
+        viewport: {width, height: mobile ? 844 : width === 1024 ? 768 : width === 768 ? 1024 : 1000},
+        deviceScaleFactor: mobile || tablet ? 2 : 1,
+        isMobile: mobile, hasTouch: mobile || tablet,
+        reducedMotion: width === 320 ? 'reduce' : 'no-preference',
       });
-      assert.ok(font.available&&font.family.includes('Vazirmatn'),name+' Persian font unavailable');
-      const layout=await p.locator('.expert-strip').evaluate(e=>getComputedStyle(e).gridTemplateColumns.split(' ').length);
-      assert.equal(layout,3,name+' featured specialists must remain 3 columns');
+      const p = await context.newPage();
+      p.setDefaultTimeout(7500);
+      const errors = [];
+      p.on('pageerror', error => errors.push(String(error)));
+      p.on('response', response => { if (response.status() >= 400) errors.push(response.url()+' '+response.status()); });
+      const visibleButton = (text, scope = p) => scope.getByRole('button', {name: text, exact: true});
+      const heading = text => p.getByRole('heading', {name: text, exact: true}).first();
+      const nav = p.getByRole('navigation', {name: width >= 980 ? 'منوی دسکتاپ' : 'منوی موبایل'});
+      const profile = () => width >= 980 ? visibleButton('حساب کاربری').click() : visibleButton('پروفایل', nav).click();
+      const home = () => visibleButton('خانه', nav).click();
+      const fitView = view => fit(p, name+' '+width+' '+view);
+      const screenshot = async suffix => {
+        if (captures && names[width] && name === 'chromium') {
+          await p.screenshot({
+            path: join(captures, 'CIVIL-'+names[width]+suffix+'.png'), fullPage:true, animations: 'disabled',
+          });
+        }
+      };
+      await p.goto(base, {waitUntil:'networkidle'});
+      await heading(/مدیریت هوشمند/).waitFor();
+      const typography = await p.evaluate(async () => {
+        const font = await document.fonts.load('700 16px Vazirmatn', 'پروژه‌های ساختمانی');
+        const hero = document.querySelector('.hero-photo img');
+        await hero.decode();
+        const source = new Image();
+        source.src = hero.currentSrc;
+        await source.decode();
+        return {
+          available: font.length > 0 && font.every(face => face.status === 'loaded'),
+          family: getComputedStyle(document.body).fontFamily,
+          rtl: document.documentElement.dir === 'rtl',
+          image: source.naturalWidth,
+          photo: hero.currentSrc,
+          reduced: getComputedStyle(document.querySelector('.view')).animationName,
+          asset: performance.getEntriesByName(hero.currentSrc)[0]?.decodedBodySize ?? 0,
+        };
+      });
+      assert.ok(typography.available && typography.family.includes('Vazirmatn') && typography.rtl);
+      assert.ok(typography.image >= 600 && /qeshm-villa-(640|1200)\.webp$/.test(typography.photo));
+      assert.ok(typography.asset > 0 && typography.asset < 220_000, 'Hero image byte budget');
+      if (width === 320) assert.equal(typography.reduced, 'none');
       assert.equal(await p.locator('.service-grid .service-tile').count(),8);
-      assert.equal(await p.locator('.bottom-nav button').count(),5);
-      assert.ok(await p.locator('.hero-photo img').evaluateAll(async images=>{await Promise.all(images.map(i=>i.decode()));return images.every(i=>i.naturalWidth>0)}));
-      await fit(p,name+' home '+width);
-      await p.getByRole('button',{name:'متخصصان',exact:true}).click();
-      await p.getByRole('heading',{name:'متخصصان ساختمان'}).waitFor();
+      assert.equal(await p.locator('.expert-strip .expert-card').count(),3);
+      await fitView('home');
+      await screenshot('');
+      await p.keyboard.press('Tab');
+      assert.equal(await p.locator(':focus').getAttribute('href'), '#civil-main');
+      await p.keyboard.press('Enter');
+      assert.equal(await p.locator(':focus').getAttribute('id'), 'civil-main');
+      await visibleButton('انتخاب موقعیت').click();
+      await p.getByRole('dialog',{name:'موقعیت پروژه'}).waitFor();
+      await p.keyboard.press('Escape');
+      assert.equal(await p.getByRole('dialog',{name:'موقعیت پروژه'}).count(),0);
+      if (width < 980) {
+        await visibleButton('منوی بیشتر').click();
+        const menu = p.getByRole('dialog',{name:'منوی CIVIL'});
+        await visibleButton('خدمات', menu).click();
+      } else {
+        await visibleButton('خدمات', nav).click();
+      }
+      await heading('دسته‌بندی خدمات').waitFor();
+      await fitView('services');
+      await visibleButton('متخصصان',nav).click();
+      await heading('متخصصان ساختمان').waitFor();
       assert.equal(await p.locator('.expert-card').count(),5);
-      await p.getByRole('button',{name:'برقکاری',exact:true}).click();
+      await visibleButton('برقکاری').click();
       assert.equal(await p.locator('.expert-card').count(),2);
       await p.getByRole('textbox',{name:'جستجوی متخصص'}).fill('علی');
       assert.equal(await p.locator('.expert-card').count(),1);
-      await fit(p,name+' specialists '+width);
+      await fitView('filtered specialists');
       await p.locator('.expert-main').first().click();
-      await p.getByRole('heading',{name:'پروفایل متخصص'}).waitFor();
-      await fit(p,name+' expert '+width);
-      await p.getByRole('button',{name:'درخواست همکاری'}).click();
-      await p.getByRole('heading',{name:'ثبت درخواست',exact:true}).waitFor();
+      await heading('پروفایل متخصص').waitFor();
+      await visibleButton('علاقه‌مندی').click();
+      await fitView('specialist profile');
+      await visibleButton('درخواست همکاری').click();
+      await heading('ثبت درخواست').waitFor();
+      await visibleButton('ادامه').click();
+      await p.getByRole('status').getByText(/شرح حداقل/).waitFor();
       await p.getByLabel('خدمت انتخاب‌شده').selectOption('electric');
       await p.getByLabel('آدرس محل خدمت').fill('قشم، آدرس آزمایشی');
       await p.getByLabel('شرح درخواست').fill('نصب چند پریز جدید برای آزمایش');
-      await fit(p,name+' request '+width);
-      await p.getByRole('button',{name:'ادامه',exact:true}).click();
+      await fitView('request');
+      await visibleButton('ادامه').click();
       await p.getByRole('radio',{name:/علی رضایی/}).check();
-      await p.getByRole('button',{name:'ادامه',exact:true}).click();
-      await p.getByRole('button',{name:'ثبت نهایی درخواست',exact:true}).click();
-      await p.getByRole('heading',{name:'پیگیری درخواست'}).waitFor();
-      await fit(p,name+' tracking '+width);
-      await p.getByRole('button',{name:'خانه',exact:true}).click();
-      await p.getByRole('button',{name:'بازار مصالح',exact:true}).click();
-      await p.getByRole('heading',{name:'بازار مصالح',exact:true}).waitFor();
+      await visibleButton('ادامه').click();
+      await visibleButton('ثبت نهایی درخواست').click();
+      await heading('پیگیری درخواست').waitFor();
+      await visibleButton('تأیید انتخاب متخصص').click();
+      assert.equal(await p.getByRole('progressbar').getAttribute('aria-valuenow'),'33');
+      await fitView('tracking');
+      if (width === 390 || width === 768 || width === 1440) {
+        await visibleButton('چت با متخصص').click();
+        await p.getByRole('textbox',{name:'پیام',exact:true}).fill('پیام تست');
+        await visibleButton('ارسال نمایشی').click();
+        await p.locator('.bubble.mine').filter({hasText:'پیام تست'}).waitFor();
+        await fitView('messages');
+      }
+      await home();
+      await p.locator('.hero').getByRole('button',{name:'ثبت پروژه',exact:true}).click();
+      await heading('ثبت پروژه').waitFor();
+      await p.getByLabel('نام پروژه').fill('ویلای آزمایشی');
+      await p.getByLabel('خدمت انتخاب‌شده').selectOption('contract');
+      await p.getByLabel('آدرس محل خدمت').fill('قشم');
+      await p.getByLabel('شرح درخواست').fill('بررسی اجرای یک ویلای ساحلی نمونه');
+      await visibleButton('ادامه').click();
+      await visibleButton('ادامه').click();
+      await visibleButton('ثبت نهایی پروژه').click();
+      await heading('پیگیری پروژه').waitFor();
+      await home();
+      await p.locator('.service-grid').getByRole('button',{name:'تأمین مصالح',exact:true}).click();
+      await heading('بازار مصالح').waitFor();
       assert.equal(await p.locator('.product-card').count(),6);
-      await p.getByRole('button',{name:'افزودن به سبد'}).first().click();
-      await fit(p,name+' market '+width);
-      await p.getByRole('button',{name:'پروفایل',exact:true}).click();
-      await p.getByRole('button',{name:'سفارش‌ها',exact:true}).click();
-      assert.equal(await p.locator('.order-card').count(),1);
+      await visibleButton('افزودن به سبد').first().click();
+      await fitView('market');
+      await p.getByRole('button',{name:/سبد خرید \(/}).click();
+      await heading('سبد خرید').waitFor();
+      await fitView('cart');
+      await profile();
+      await visibleButton('سفارش‌ها').click();
+      assert.equal(await p.locator('.order-card').count(),2);
+      await fitView('orders');
       await p.reload({waitUntil:'networkidle'});
+      await heading(/مدیریت هوشمند/).waitFor();
       const persisted=await p.evaluate(()=>JSON.parse(localStorage.getItem('civil.demo.v1')));
-      assert.equal(persisted.orders.length,1);
+      assert.equal(persisted.orders.length,2);
+      assert.equal(persisted.orders[0].projectName,'ویلای آزمایشی');
       assert.equal(persisted.cart.cement,1);
+      assert.ok(persisted.favorites.includes('ali'));
+      if (names[width]) {
+        assert.equal(persisted.messages.at(-1)?.text,'پیام تست');
+        await screenshot('-Project');
+      }
+      await p.locator('.service-grid').getByRole('button',{name:'برآورد هزینه',exact:true}).click();
+      await p.getByLabel('حداقل هزینه هر متر (تومان)').fill('1000');
+      await p.getByLabel('حداکثر هزینه هر متر (تومان)').fill('2000');
+      await visibleButton('محاسبه برآورد').click();
+      await p.locator('.estimate-result').waitFor();
+      await fitView('estimate');
+      await home();
+      await p.locator('.service-grid').getByRole('button',{name:'دستیار پروژه',exact:true}).click();
+      await p.getByRole('textbox',{name:'سؤال'}).fill('هزینه ساخت');
+      await visibleButton('ارسال').click();
+      await p.getByText(/برای برآورد، زیربنا و نرخ معتبر/).waitFor();
+      await fitView('assistant');
       assert.deepEqual(errors,[]);
-      console.log('PASS '+name+' '+width+'px — font, responsive layout, discovery, request, marketplace and persistence');
+      console.log('PASS '+name+' '+width+'px — layout, font, images, navigation, projects, service, catalog, storage, estimate and assistant');
       await context.close();
     }
   } finally { await browser.close(); }
 }
+
 try {
+  if (captures) await mkdir(captures,{recursive:true});
   await ready();
-  await check(chromium,'Chromium');
-  await check(webkit,'WebKit');
-} finally { server.kill('SIGTERM'); }
+  for (const browser of browsers) await check(browser);
+} finally { server?.kill('SIGTERM'); }
