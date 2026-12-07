@@ -193,7 +193,9 @@ strong { font-weight: 750; }
 .empty-icon { color: var(--teal); }
 .project-grid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 8px; }
 .project-card { background: var(--surface); border-radius: 13px; overflow: hidden; text-align: start; padding: 0; min-width: 0; box-shadow: var(--shadow); }
-.project-card img { width: 100%; aspect-ratio: 1.7; }
+.project-photo, .project-placeholder { width: 100%; height: 85px; }
+.project-photo { object-fit: scale-down; background: var(--soft); }
+.project-placeholder { display: grid; place-items: center; color: var(--teal); background: var(--soft); }
 .project-card-copy { display: grid; gap: 3px; padding: 7px; font-size: .81rem; overflow-wrap: anywhere; }
 progress { appearance: none; width: 100%; height: 5px; border: 0; background: var(--soft); border-radius: 999px; overflow: hidden; }
 progress::-webkit-progress-bar { background: var(--soft); }
@@ -287,7 +289,7 @@ progress::-moz-progress-bar { background: var(--teal); }
 .large { width: 78px; height: 78px; border-radius: 50%; }
 .metrics, .portfolio { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 8px; margin: 12px 0; }
 .metric { display: grid; justify-items: center; align-content: center; gap: 3px; padding: 8px 4px; border-radius: 13px; text-align: center; background: var(--soft); color: var(--teal); }
-.portfolio img { width: 100%; aspect-ratio: 1.4; border-radius: 11px; }
+.portfolio img { width: 100%; max-width: 208px; aspect-ratio: 1.4; object-fit: scale-down; background: var(--soft); border-radius: 11px; }
 
 .panel { margin: 8px 0; padding: 12px; border-radius: var(--radius); background: var(--surface); }
 .panel .section-heading { margin-top: 0; }
@@ -340,7 +342,7 @@ progress::-moz-progress-bar { background: var(--teal); }
 .product-card { display: flex; flex-direction: column; gap: 3px; min-width: 0; border-radius: 14px; background: var(--surface); padding: 7px; font-size: .88rem; }
 .product-card .secondary { margin-top: auto; padding-inline: 3px; font-size: .8rem; }
 .product-image { position: relative; overflow: hidden; border-radius: 11px; background: var(--sand); }
-.product-image img { width: 100%; aspect-ratio: 1.4; object-fit: contain; mix-blend-mode: multiply; }
+.product-image img { width: 100%; aspect-ratio: 1.4; object-fit: scale-down; mix-blend-mode: multiply; }
 .product-image .favorite { position: absolute; inset: 2px auto auto 2px; background: var(--surface); }
 .supplier .secondary { font-size: .78rem; padding-inline: 7px; }
 .supplier small { display: block; }

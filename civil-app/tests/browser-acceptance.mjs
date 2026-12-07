@@ -148,11 +148,20 @@ async function check(browserType) {
       await p.getByLabel('خدمت انتخاب‌شده').selectOption('contract');
       await p.getByLabel('آدرس محل خدمت').fill('قشم');
       await p.getByLabel('شرح درخواست').fill('بررسی اجرای یک ویلای ساحلی نمونه');
+      if (names[width]) {
+        await p.locator('input[type=file]').setInputFiles('public/assets/villa1.webp');
+        await p.getByRole('img',{name:'تصویر درخواست'}).waitFor();
+      }
       await visibleButton('ادامه').click();
       await visibleButton('ادامه').click();
       await visibleButton('ثبت نهایی پروژه').click();
       await heading('پیگیری پروژه').waitFor();
       await home();
+      if (names[width]) {
+        const photo = p.getByRole('img',{name:'تصویر پیوست پروژه'});
+        await photo.waitFor();
+        assert.ok(await photo.evaluate(async image=>{await image.decode();return image.naturalWidth===208;}));
+      }
       await p.locator('.service-grid').getByRole('button',{name:'تأمین مصالح',exact:true}).click();
       await heading('بازار مصالح').waitFor();
       assert.equal(await p.locator('.product-card').count(),6);
