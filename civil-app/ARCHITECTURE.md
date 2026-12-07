@@ -24,3 +24,6 @@ Versioned, additive top-level schemaVersion preserves the existing keys and data
 
 ## Checkpoint C — canonical domain contracts
 A common case transition graph and four-stage compatibility projection remove duplicated state progression. Role permission checks remain required and are independent of showcase simulation. Shared message validation and author normalization preserve old local data and isolate role threads. Existing stored collection shapes remain intact; a single backend message table and transactional authority are future work. See SHARED-PLATFORM-ADR.md for pinned Pure Function reuse candidates and gates.
+
+## Checkpoint D — first shared-core extraction
+Portable backup encryption/checksum code is extracted from a pinned Pure Function revision into scripts/core, with synthetic interoperability and failure tests. No UI, domain, database, secret, server, email, or deployment changes. This is a tested-candidate library, not an operational backup system.

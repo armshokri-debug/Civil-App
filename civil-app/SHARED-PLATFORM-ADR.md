@@ -24,3 +24,6 @@
 
 ## Explicit exclusions
 No credential reads, production connections, customer records, cross-app identity federation, backups containing Pure Function user data, email sends, infrastructure changes, or deployment in this phase. The upstream migration directory is incomplete for fresh installation according to platform/README.md. Email delivery and commercial branch claims require independent verification. Reuse does not imply that these modules are already installed or proven in CIVIL.
+
+## First extracted unit — backup crypto
+Source: Pure Function main `bb94d7e9e12c5a2cb88ca58b99af384f79ff5f81`, `scripts/backup/backup-lib.cjs` (source blob `fbf3f41db378f99ec618218db2633bd1ea320eaa`). Extracted the SHA-256 function and PFBK1 constants; retained AES-256-GCM/scrypt compatibility while hardening private temporary output and no-overwrite publication. Node built-ins only; backend-side module, not imported by the browser. Four synthetic tests cover wire-format compatibility, round-trip, corruption, wrong key and existing-file protection. No backup schedule, database connection, real backup, retention deletion or cloud provider configuration is introduced. Dedicated CIVIL keys and a CIVIL-specific authenticated manifest are required before operational backup/restore. Do not mix archives across apps merely because they share a wire format.
