@@ -54,7 +54,14 @@ jobs:
         run: |
           npm install --no-save --package-lock=false --no-audit --no-fund playwright@1.58.2
           npx playwright install --with-deps chromium webkit
-          node tests/browser-acceptance.mjs
+          CIVIL_SCREENSHOTS=../civil-ui-captures node tests/browser-acceptance.mjs
+      - name: Save actual responsive UI screenshots
+        if: always() && steps.source.outputs.ready == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: civil-responsive-screenshots
+          path: civil-ui-captures/
+          if-no-files-found: warn
       - name: Preserve editable source and lockfile
         if: steps.source.outputs.imported == 'true'
         run: |

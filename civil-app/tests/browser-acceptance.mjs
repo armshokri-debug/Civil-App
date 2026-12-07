@@ -64,6 +64,10 @@ async function check(browserType) {
       };
       await p.goto(base, {waitUntil:'networkidle'});
       await p.getByRole('heading',{name:'ورود به سیویل'}).waitFor();
+      await fitView('minimal login');
+      await screenshot('-Login');
+      assert.equal(await p.locator('.portal-role').count(),3);
+      assert.equal(await p.locator('.portal-login-form h1').count(),1);
       if(width===390||width===1440){
         const top=p.getByRole('navigation',{name:'منوی دسکتاپ'});
         const login=async(role,id)=>{
@@ -73,6 +77,8 @@ async function check(browserType) {
           await p.locator('.role-summary').waitFor();
           await heading(/مدیریت هوشمند/).waitFor();
           assert.equal(await p.locator('.site-header').count(),1);
+          await fitView(role+' unified home');
+          await screenshot('-'+id+'-Home');
           assert.equal(await p.locator('.service-grid .service-tile').count(),8);
           for(const [route,title] of [['خدمات','دسته‌بندی خدمات'],['متخصصان','متخصصان ساختمان'],['بازار مصالح','بازار مصالح']]){
             await visibleButton(route,top).click();await heading(title).waitFor();await fitView(role+' '+route);
@@ -122,6 +128,11 @@ async function check(browserType) {
       assert.equal(await p.locator('.project-card').count(),3);
       assert.match(await p.locator('.workspace-label').innerText(),/نمایشی/);
       const header=p.locator('.site-header');
+      const spacing=await p.locator('.site-header .desktop-nav').evaluate(nav=>{const h=nav.closest('.site-header');const box=h.getBoundingClientRect(),n=nav.getBoundingClientRect(),bar=h.querySelector('.workspace-bar').getBoundingClientRect();const buttons=[...nav.querySelectorAll('button')].filter(e=>e.getBoundingClientRect().width>0).map(e=>e.getBoundingClientRect());return {top:n.top-box.top,bottom:bar.top-n.bottom,heights:buttons.map(x=>x.height),gap:parseFloat(getComputedStyle(nav).columnGap)};});
+      assert.ok(spacing.top>=8&&spacing.bottom>=5&&spacing.gap>=4,'Header spacing '+JSON.stringify(spacing));
+      assert.ok(spacing.heights.every(h=>h>=44&&Math.abs(h-spacing.heights[0])<1),'Navigation touch targets');
+      await fitView('showcase home');
+      await screenshot('-Showcase');
       await p.evaluate(()=>window.scrollTo(0,500));
       assert.ok(Math.abs((await header.boundingBox()).y)<2,'header must remain sticky');
       await p.getByRole('navigation',{name:'منوی دسکتاپ'}).getByRole('button',{name:'پروژه‌ها',exact:true}).click();
@@ -132,6 +143,7 @@ async function check(browserType) {
       await heading('پیگیری پروژه').waitFor();
       assert.ok(await p.locator('.case-team .team-member').count()>=2);
       await fitView('demo case');
+      await screenshot('-Case');
       await p.getByRole('navigation',{name:'منوی دسکتاپ'}).getByRole('button',{name:'متخصصان',exact:true}).click();
       assert.equal(await p.locator('.expert-card').count(),15);
       await fitView('demo specialists');
