@@ -99,12 +99,19 @@ async function check(browserType) {
           image: source.naturalWidth,
           photo: hero.currentSrc,
           reduced: getComputedStyle(document.querySelector('.view')).animationName,
-          asset: performance.getEntriesByName(hero.currentSrc)[0]?.decodedBodySize ?? 0,
+          timingBytes: performance.getEntriesByName(hero.currentSrc)[0]?.decodedBodySize ?? 0,
         };
       });
       assert.ok(typography.available && typography.family.includes('Vazirmatn') && typography.rtl);
       assert.ok(typography.image >= 600 && /qeshm-villa-(640|1200)\.webp$/.test(typography.photo));
-      assert.ok(typography.asset > 0 && typography.asset < 220_000, 'Hero image byte budget');
+      // Resource Timing may report zero for a cached image after reload.
+      // Independently verify the exact selected responsive asset, without relaxing the limit.
+      const imageResponse = await p.request.get(typography.photo, {headers: {'Cache-Control':'no-cache'}});
+      assert.ok(imageResponse.ok(), 'Hero asset must be accessible');
+      assert.match(imageResponse.headers()['content-type'] || '', /image\/webp/);
+      const imageBytes = (await imageResponse.body()).length;
+      assert.ok(imageBytes > 0 && imageBytes < 220_000, 'Hero image byte budget: '+imageBytes);
+      await imageResponse.dispose();
       if (width === 320) assert.equal(typography.reduced, 'none');
       assert.equal(await p.locator('.service-grid .service-tile').count(),8);
       assert.equal(await p.locator('.expert-strip .expert-card').count(),3);
