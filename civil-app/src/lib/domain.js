@@ -1,0 +1,8 @@
+export const stages=['ثبت درخواست','انتخاب متخصص','اجرا','پایان'];
+export const initial=()=>({orders:[],favorites:[],cart:{},messages:[],profile:{name:'',phone:'',city:'قشم'},reviews:{}});
+export function restore(storage){try{let s=JSON.parse(storage.getItem('civil.demo.v1'));return s&&Array.isArray(s.orders)&&Array.isArray(s.favorites)?{...initial(),...s}:initial()}catch{return initial()}}
+export function validateRequest(d){return !!(d.category&&d.address?.trim()&&d.description?.trim().length>=8)}
+export function createOrder(d,id){if(!validateRequest(d))throw Error('invalid request');return {id,category:d.category,address:d.address,description:d.description,date:d.date||'',budget:d.budget||'',expert:d.expert||'',photo:d.photo||'',stage:0,created:new Date().toISOString()}}
+export function advance(o){if(o.stage>=3)return o;if(o.stage===0&&!o.expert)throw Error('choose expert');return {...o,stage:o.stage+1}}
+export function cartTotal(cart,products){return products.reduce((a,p)=>a+p.price*(cart[p.id]||0),0)}
+export function estimate(area,low,high){if(!Number.isFinite(area)||area<=0||!Number.isFinite(low)||!Number.isFinite(high)||low<=0||high<low)throw Error('invalid estimate');return [Math.round(area*low),Math.round(area*high)]}
