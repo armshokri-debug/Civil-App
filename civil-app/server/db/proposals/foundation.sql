@@ -288,7 +288,7 @@ $$;
 -- Role elevation only through an admin invitation whose token the caller holds.
 create function public.civil_activate(p_token uuid default null,p_name text default null)
 returns text language plpgsql security definer set search_path = '' as $$
-declare v_email text; v_pw text; v_name text; v_me record; v_inv civil_private.civil_invitations%rowtype; v_role text;
+declare v_email text; v_pw text; v_name text; v_me record; v_inv record; v_role text;
 begin
  select email,encrypted_password into v_email,v_pw from auth.users where id=(select auth.uid());
  if not found then raise exception 'not authorized' using errcode='42501'; end if;
