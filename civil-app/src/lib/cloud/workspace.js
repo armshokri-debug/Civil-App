@@ -3,6 +3,7 @@
 // Mutations are serialized per session, never retried automatically.
 import {CivilDataError} from './repository.js';
 import {canPresentCase,caseActions} from '../case-permissions.js';
+import {groupDirectMessages,canSendDirect} from './direct-messages.js';
 const snapshot=(status,profile=null,cases=[],issue=null)=>Object.freeze({status,profile,cases:Object.freeze([...cases]),issue});
 export function createCloudWorkspace({gate,repository,onChange=()=>{}}){
   let generation=0,active=false,busy=false,current=snapshot('signed-out'),sequence=0,boundIdentity=null,expectedRole;
@@ -36,12 +37,13 @@ export function createCloudWorkspace({gate,repository,onChange=()=>{}}){
     ++generation;++sequence;active=false;busy=false;boundIdentity=null;expectedRole=undefined;gate.invalidate();
     return publish(snapshot('signed-out'));
   }
-  async function refresh(){
+  async function refresh({quiet=false}={}){
     if(!active)return current;
     if(busy)throw new CivilDataError('mutation_busy');
     const role=expectedRole??current.profile?.role;
-    ++sequence;publish(snapshot('loading'));
-    return load(generation,sequence,role);
+    const g=generation,s=++sequence;busy=true;
+    if(!quiet)publish(snapshot('loading'));
+    try{return await load(g,s,role);}finally{if(g===generation)busy=false;}
   }
   async function write(operation){
     if(!active||current.status!=='ready'||gate.state.status!=='ready'||current.profile?.id!==gate.state.profile?.id)throw new CivilDataError('access_denied');
@@ -101,6 +103,26 @@ export function createCloudWorkspace({gate,repository,onChange=()=>{}}){
       throw new CivilDataError(error?.code||'read_failed');
     }finally{if(g===generation)busy=false;}
   }
+  async function inbox(){
+    if(busy)throw new CivilDataError('mutation_busy');
+    if(!active||current.status!=='ready')throw new CivilDataError('access_denied');
+    const g=generation,s=++sequence,profile=current.profile;
+    busy=true;
+    const verify=async()=>{
+      const verified=await gate.refresh(profile.role);
+      if(!valid(g,s))throw new CivilDataError('session_changed');
+      if(verified.status!=='ready'||verified.profile.id!==profile.id)throw new CivilDataError('access_denied');
+    };
+    try{
+      await verify();
+      const [rows,experts]=await Promise.all([repository.listDirectMessages(),repository.listExperts()]);
+      await verify();
+      return Object.freeze({threads:groupDirectMessages(profile,rows),experts:Object.freeze([...experts])});
+    }catch(error){
+      if(valid(g,s)&&['access_denied','session_changed'].includes(error?.code))publish(snapshot('reconcile',null,[],error.code));
+      throw new CivilDataError(error?.code||'read_failed');
+    }finally{if(g===generation)busy=false;}
+  }
   async function directory(){
     if(busy)throw new CivilDataError('mutation_busy');
     if(!active||current.status!=='ready')throw new CivilDataError('access_denied');
@@ -122,7 +144,19 @@ export function createCloudWorkspace({gate,repository,onChange=()=>{}}){
     }finally{if(g===generation)busy=false;}
   }
   return Object.freeze({
-    get state(){return current;},start,stop,refresh,detail,directory,
+    get state(){return current;},start,stop,refresh,detail,directory,inbox,
+    async postDirectMessage(clientId,expertId,body){
+      const profile=current.profile;
+      if(!active||current.status!=='ready'||!profile||profile.role==='admin')throw new CivilDataError('access_denied');
+      if(typeof body!=='string'||!body.trim()||body.trim().length>1000)throw new CivilDataError('invalid_request');
+      if((profile.role==='client'&&clientId!==profile.id)||(profile.role==='expert'&&expertId!==profile.id))throw new CivilDataError('access_denied');
+      return write(async()=>{
+        const rows=await repository.listDirectMessages();
+        const thread=groupDirectMessages(profile,rows).find(t=>t.clientId===clientId&&t.expertId===expertId)||{clientId,expertId,messages:[]};
+        if(!canSendDirect(profile,thread))throw new CivilDataError('access_denied');
+        return repository.postDirectMessage(clientId,expertId,profile.id,body);
+      });
+    },
     create(input){return write(()=>repository.createCase(input));},
     postCaseMessage(caseId,body){
       const target=current.cases.find(c=>c.id===caseId);

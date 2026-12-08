@@ -133,6 +133,24 @@ export function createCivilRepository(client){
         return id(row.id);
       });
     },
+    async listDirectMessages(){
+      const rows=await list(client,'civil_direct_messages','id,client_id,expert_id,sender_id,body,created_at','id',row=>{
+        const clientId=id(row.client_id),expertId=id(row.expert_id),senderId=id(row.sender_id);
+        const body=string(row.body),at=string(row.created_at);
+        if(clientId===expertId||![clientId,expertId].includes(senderId)||!body.trim()||body.length>1000||!Number.isFinite(Date.parse(at)))return invalid();
+        return Object.freeze({id:id(row.id),clientId,expertId,senderId,body,at});
+      });
+      return rows.sort((a,b)=>Date.parse(a.at)-Date.parse(b.at)||a.id.localeCompare(b.id));
+    },
+    async postDirectMessage(clientId,expertId,senderId,body){
+      const c=id(clientId),e=id(expertId),sender=id(senderId),text=string(body).trim();
+      if(c===e||![c,e].includes(sender)||!text||text.length>1000)throw new CivilDataError('invalid_request');
+      const row=await request(()=>client.from('civil_direct_messages').insert({client_id:c,expert_id:e,sender_id:sender,body:text}).select('id,client_id,expert_id,sender_id').single(),true);
+      return committedResult(()=>{
+        if(id(row.client_id)!==c||id(row.expert_id)!==e||id(row.sender_id)!==sender)return invalid();
+        return id(row.id);
+      });
+    },
     async createCase(input){
       if(!['project','service'].includes(input.kind)||!CATEGORIES.has(input.category))return invalid();
       const p={p_kind:input.kind,p_category:input.category,p_title:string(input.title),p_description:string(input.description),p_address:string(input.address),p_date:date(input.date),p_budget:amount(input.budget??null),p_expert:input.expert?id(input.expert):null};
