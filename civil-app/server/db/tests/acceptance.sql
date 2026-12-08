@@ -133,7 +133,7 @@ do $inv1$ begin
  begin perform public.civil_invite_create('bad-email','expert'); raise exception 'invalid email accepted';
  exception when invalid_parameter_value then null; end;
  begin perform public.civil_invite_create('expert3b@example.com','admin'); raise exception 'admin invitation accepted';
- exception when check_violation then null; end;
+ exception when invalid_parameter_value then null; end;
 end $inv1$;
 select set_config('civil.test.token',(select "token" from public.civil_invite_resolve(current_setting('civil.test.invite')::uuid))::text,false);
 do $inv2$ declare op text; begin
