@@ -44,8 +44,11 @@ export async function verifyCloudBrowser({url,key,owner,expert,other,admin,owner
   const open=async()=>{mark('open-case');await p.getByRole('button').filter({hasText:title}).click();await p.getByRole('heading',{name:title,exact:true}).waitFor();};
   const action=async(name,value)=>{
    mark('case-action-'+name);
-   await p.getByLabel('اقدام',{exact:true}).selectOption(name);
-   if(name==='assign')await p.getByLabel('متخصص',{exact:true}).selectOption(expert.id);
+   await p.getByRole('combobox',{name:'اقدام',exact:true}).selectOption(name);
+   if(name==='assign'){
+    mark('assign-specialist-selection');
+    await p.getByRole('combobox',{name:'متخصص',exact:true}).selectOption(expert.id);
+   }
    if(name==='quote')await p.getByLabel('قیمت پیشنهادی (تومان)',{exact:true}).fill(value);
    await button('ثبت اقدام').click();
    await p.getByRole('status').filter({hasText:'عملیات در سرور ثبت شد.'}).waitFor();
@@ -57,10 +60,15 @@ export async function verifyCloudBrowser({url,key,owner,expert,other,admin,owner
   await button('متخصصان').click();await p.getByRole('heading',{name:'متخصصان ساختمان',exact:true}).waitFor();
   mark('create-project-form');
   await button('ثبت درخواست').click();
-  await p.getByLabel('عنوان',{exact:true}).fill(title);
-  await p.getByLabel('دسته‌بندی',{exact:true}).selectOption('electric');
-  await p.getByLabel('شرح درخواست',{exact:true}).fill('Synthetic operational UI fixture');
-  await p.getByLabel('محل اجرا',{exact:true}).fill('Synthetic location');
+  await p.getByRole('heading',{name:'ثبت پروژه یا درخواست',exact:true}).waitFor();
+  mark('create-project-title');
+  await p.getByRole('textbox',{name:'عنوان',exact:true}).fill(title);
+  mark('create-project-category');
+  await p.getByRole('combobox',{name:'دسته‌بندی',exact:true}).selectOption('electric');
+  mark('create-project-description');
+  await p.getByRole('textbox',{name:'شرح درخواست',exact:true}).fill('Synthetic operational UI fixture');
+  mark('create-project-address');
+  await p.getByRole('textbox',{name:'محل اجرا',exact:true}).fill('Synthetic location');
   mark('create-project-commit');
   await button('ثبت در سرور').click();
   await p.getByRole('status').filter({hasText:'عملیات در سرور ثبت شد.'}).waitFor();

@@ -11,7 +11,9 @@ const issue=e=>errors[e?.code]||'عملیات انجام نشد. وضعیت حس
 const draft=()=>({kind:'project',category:'contract',title:'',description:'',address:'',date:'',budget:'',expert:''});
 export function createCloudPortal(React,client){
  const {h,el,btn,icon}=createUi(React);
- const field=(title,props,tag='input',children)=>h('label',{className:'field'},el('span','field-label',title),h(tag,props,children));
+ // Explicit control name: a wrapped select's option text must not become
+ // part of its accessible name. Keep the existing visual label/layout.
+ const field=(title,props,tag='input',children)=>h('label',{className:'field'},el('span','field-label',title),h(tag,{...props,'aria-label':title},children));
  const option=(value,text)=>h('option',{key:value,value},text);
  const brand=()=>el('div','portal-brand',h('img',{src:'./assets/civil-mark-dark.svg',width:36,height:32,alt:''}),h('strong',{lang:'en',dir:'ltr'},'CIVIL'));
  const loginShell=body=>el('main','portal-login civil-cloud-login',el('section','portal-login-art',h('img',{src:'./assets/qeshm-villa-1200.webp',alt:'معماری قشم'}),el('div','portal-art-copy',el('span','login-photo-caption','قشم · معماری و ساخت'))),el('section','portal-login-form',brand(),h('h1',null,'ورود به سیویل'),body));
