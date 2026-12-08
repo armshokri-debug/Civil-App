@@ -100,8 +100,28 @@ export function createCloudWorkspace({gate,repository,onChange=()=>{}}){
       throw new CivilDataError(error?.code||'read_failed');
     }finally{if(g===generation)busy=false;}
   }
+  async function directory(){
+    if(busy)throw new CivilDataError('mutation_busy');
+    if(!active||current.status!=='ready')throw new CivilDataError('access_denied');
+    const g=generation,s=++sequence,profile=current.profile;
+    busy=true;
+    const verify=async()=>{
+      const verified=await gate.refresh(profile.role);
+      if(!valid(g,s))throw new CivilDataError('session_changed');
+      if(verified.status!=='ready'||verified.profile.id!==profile.id)throw new CivilDataError('access_denied');
+    };
+    try{
+      await verify();
+      const experts=await repository.listExperts();
+      await verify();
+      return Object.freeze([...experts]);
+    }catch(error){
+      if(valid(g,s)&&['access_denied','session_changed'].includes(error?.code))publish(snapshot('reconcile',null,[],error.code));
+      throw new CivilDataError(error?.code||'read_failed');
+    }finally{if(g===generation)busy=false;}
+  }
   return Object.freeze({
-    get state(){return current;},start,stop,refresh,detail,
+    get state(){return current;},start,stop,refresh,detail,directory,
     create(input){return write(()=>repository.createCase(input));},
     act(caseId,action,input){
       const target=current.cases.find(c=>c.id===caseId);

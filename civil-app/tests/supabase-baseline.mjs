@@ -233,6 +233,11 @@ async function main(){
  assert.ok(!caseUpdates.other.some(x=>x.id===ownerControl)&&!caseUpdates.owner.some(x=>x.id===otherControl),'Cross-account update event');
  assert.ok(!caseMessages.other.includes(message.id)&&!directMessages.other.includes(direct.id),'Cross-account message event');
  console.log('PASS CIVIL Realtime case updates, case/direct messages and cross-account isolation');
+ phase='real-browser-operational-portal';
+ const manager=await user('manager');
+ sql("update public.civil_profiles set role='admin',enabled=true,password_ready=true where id='"+manager.id+"'::uuid");
+ const {verifyCloudBrowser}=await import('./cloud-browser.mjs');
+ await verifyCloudBrowser({url:url.origin,key:anon,owner,expert,other,admin:manager,ownerPassword:owner.password,otherPassword:freshPassword,adminPassword:manager.password});
  phase='complete';
  console.log('PASS CIVIL isolated Supabase baseline acceptance; production HOLD remains');
 }

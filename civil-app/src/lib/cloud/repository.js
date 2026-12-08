@@ -76,6 +76,19 @@ export function createCivilRepository(client){
       if(id(data.id)!==userId||!ROLES.has(data.role)||typeof data.enabled!=='boolean'||typeof data.password_ready!=='boolean')return invalid();
       return {id:data.id,role:data.role,displayName:string(data.display_name),enabled:data.enabled,passwordReady:data.password_ready};
     },
+    async listExperts(){
+      // The current directory RPC is ordered and bounded by the Data API.
+      // Refuse the default row ceiling rather than silently hide specialists.
+      const rows=await request(()=>client.rpc('civil_expert_directory'));
+      if(!Array.isArray(rows)||rows.length>=1000)return invalid();
+      const seen=new Set();
+      return rows.map(row=>{
+        const expertId=id(row.id);
+        if(seen.has(expertId)||!Array.isArray(row.skills)||!row.skills.length||row.skills.some(x=>!CATEGORIES.has(x)))return invalid();
+        seen.add(expertId);
+        return Object.freeze({id:expertId,displayName:string(row.displayName),skills:Object.freeze([...row.skills])});
+      });
+    },
     listCases(){return list(client,'civil_cases',fields,'id',mapCase);},
     async getCase(caseId){
       const expected=id(caseId);

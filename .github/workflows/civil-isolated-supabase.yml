@@ -8,6 +8,12 @@ on:
       - 'civil-app/tests/supabase-baseline.mjs'
       - 'civil-app/src/lib/cloud/**'
       - 'civil-app/src/lib/auth/**'
+      - 'civil-app/src/views/cloud-portal.js'
+      - 'civil-app/src/cloud-entry.js'
+      - 'civil-app/src/cloud.css'
+      - 'civil-app/src/main.js'
+      - 'civil-app/vite.config.mjs'
+      - 'civil-app/tests/cloud-browser.mjs'
       - 'civil-app/package-lock.json'
   workflow_dispatch:
 permissions:
@@ -39,6 +45,12 @@ jobs:
           npm ci
           node --check tests/supabase-baseline.mjs
           node --check server/db/tests/supabase-hardening.mjs
+      - name: Prepare pinned Chromium for actual operational portal acceptance
+        if: matrix.suite == 'baseline'
+        working-directory: civil-app
+        run: |
+          npm install --no-save --package-lock=false --no-audit --no-fund playwright@1.58.2
+          node node_modules/playwright/cli.js install --with-deps chromium
       - uses: supabase/setup-cli@v1
         with:
           version: 3.2.0
