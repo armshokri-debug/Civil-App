@@ -307,16 +307,16 @@ do $msgdone2$ declare v_id uuid:=current_setting('civil.test.case')::uuid; begin
  exception when insufficient_privilege then null; end;
 end $msgdone2$;
 
--- Reservation durability under concurrent admin sessions
+-- Reservation durability under concurrent admin sessions. The remote
+-- session identity is bound in the connection string so a single async
+-- send carries the whole reservation.
 reset role;
-select dblink_connect('c2','host=127.0.0.1 dbname=civil_fixture user=postgres password=civil-ci-fixture-only');
+select dblink_connect('c2','host=127.0.0.1 dbname=civil_fixture user=postgres password=civil-ci-fixture-only options='' -c request.jwt.claim.sub=00000000-0000-4000-8000-000000000005''');
 set role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000005',false);
 select set_config('civil.test.inv3',public.civil_invite_create('expert5@example.com','expert',null)::text,false);
 begin;
 select set_config('civil.test.op3',public.civil_invite_reserve(current_setting('civil.test.inv3')::uuid),false);
-select dblink_send_query('c2','do $r2$ begin perform set_config(''request.jwt.claim.sub'',''00000000-0000-4000-8000-000000000005'',false); end $r2$;');
-do $rw$ begin perform * from dblink_get_result('c2') as t(x text); end $rw$;
 select dblink_send_query('c2',format('select public.civil_invite_reserve(%L::uuid);',current_setting('civil.test.inv3')));
 select pg_sleep(2);
 commit;
