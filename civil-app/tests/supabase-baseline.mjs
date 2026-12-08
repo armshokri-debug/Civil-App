@@ -52,7 +52,7 @@ async function main(){
   return fetch(input,{...init,redirect:'error',signal:init?.signal||AbortSignal.timeout(30000)});
  };
  const client=key=>{
-  const c=createClient(url.origin,key,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false},global:{fetch:localFetch}});
+  const c=createClient(url.origin,key,{auth:{storageKey:'civil-ci-'+randomUUID(),persistSession:false,autoRefreshToken:false,detectSessionInUrl:false},global:{fetch:localFetch}});
   clients.push(c);return c;
  };
  const admin=client(secret),guest=client(anon);
@@ -101,7 +101,7 @@ async function main(){
  const runtime=createCivilCloudRuntime({client:owner.c,markers:createAuthMarkers(null,null)});
  runtimes.push(runtime);await runtime.start('client');assert.equal(runtime.state.status,'ready');
  console.log('PASS CIVIL real Auth, server-owned roles, pending-user denial and profile activation');
- phase='realtime-subscribe';
+ phase='realtime-probe-setup';
  const events={owner:[],other:[]};
  const system={owner:[],other:[]};
  const probes={owner:[],other:[]};
@@ -109,23 +109,6 @@ async function main(){
  // policy. No anonymous grants and no change to application authorization.
  sql("create table public.civil_realtime_probe(id uuid primary key,owner_id uuid not null); revoke all on public.civil_realtime_probe from public,anon,authenticated; grant select on public.civil_realtime_probe to authenticated; alter table public.civil_realtime_probe enable row level security; create policy own_probe on public.civil_realtime_probe for select to authenticated using (owner_id=(select auth.uid())); alter publication supabase_realtime add table public.civil_realtime_probe;");
  assert.equal(sql("select count(*) from pg_publication_tables where pubname='supabase_realtime' and schemaname='public' and tablename in ('civil_cases','civil_case_messages','civil_direct_messages')"),'3');
- async function subscribe(u,name){
-  const session=(await check(u.c.auth.getSession())).session;
-  assert.ok(session?.access_token);
-  await u.c.realtime.setAuth(session.access_token);
-  const ch=u.c.channel('civil-test-'+name+'-'+randomUUID());
-  ch.on('postgres_changes',{event:'INSERT',schema:'public',table:'civil_cases'},p=>events[name].push(p.new.id));
-  ch.on('postgres_changes',{event:'INSERT',schema:'public',table:'civil_realtime_probe'},p=>probes[name].push(p.new.id));
-  ch.on('system',{},p=>{system[name].push(String(p?.status||''));});
-  await new Promise((resolve,reject)=>{
-   const timer=setTimeout(()=>reject(Error('Subscription timeout')),25000);
-   ch.subscribe(status=>{
-    if(status==='SUBSCRIBED'){clearTimeout(timer);resolve();}
-    else if(['CHANNEL_ERROR','TIMED_OUT','CLOSED'].includes(status)){clearTimeout(timer);reject(Error('Subscription failed'));}
-   });
-  });
- }
- await Promise.all([subscribe(owner,'owner'),subscribe(other,'other')]);
  phase='case-create-http';
  const created=await runtime.create({...input,expert:expert.id});
  assert.equal(created.state.status,'ready');
@@ -177,13 +160,55 @@ async function main(){
  await check(newSession.auth.signInWithPassword({email:other.email,password:freshPassword}));
  assert.equal((await createCivilRepository(newSession).loadAccess(other.id)).passwordReady,true);
  console.log('PASS CIVIL real local password recovery token and password replacement (no email sent)');
+ phase='realtime-authenticated-registration';
+ // Keep HTTP/lifecycle and recovery tests separate from the transport test.
+ // Each independent observer starts with a fresh verified JWT, isolated
+ // auth storage, and its own channel. No concurrent subscription startup.
+ const ownerObserver=client(anon),otherObserver=client(anon);
+ await check(ownerObserver.auth.signInWithPassword({email:owner.email,password:owner.password}));
+ await check(otherObserver.auth.signInWithPassword({email:other.email,password:freshPassword}));
+ const topics=['civil_cases','civil_realtime_probe','civil_case_messages','civil_direct_messages'];
+ const caseUpdates={owner:[],other:[]},caseMessages={owner:[],other:[]},directMessages={owner:[],other:[]};
+ function registered(id){
+  // Read only a count, never expose JWT claims or tokens.
+  return Number(sql("select count(distinct entity) from realtime.subscription where claims->>'sub'='"+id+"' and entity in ('public.civil_cases'::regclass,'public.civil_realtime_probe'::regclass,'public.civil_case_messages'::regclass,'public.civil_direct_messages'::regclass)"));
+ }
+ async function subscribe(c,id,name){
+  assert.equal((await check(c.auth.getUser())).user.id,id);
+  const session=(await check(c.auth.getSession())).session;
+  assert.equal(session?.user?.id,id);
+  assert.ok(session?.access_token);
+  await c.realtime.setAuth(session.access_token);
+  const ch=c.channel('civil-test-'+name+'-'+randomUUID());
+  let joined=false,replicationReady=false,failure=false;
+  ch.on('postgres_changes',{event:'INSERT',schema:'public',table:'civil_cases'},p=>events[name].push(p.new.id));
+  ch.on('postgres_changes',{event:'UPDATE',schema:'public',table:'civil_cases'},p=>caseUpdates[name].push({id:p.new.id,revision:p.new.revision}));
+  ch.on('postgres_changes',{event:'INSERT',schema:'public',table:'civil_realtime_probe'},p=>probes[name].push(p.new.id));
+  ch.on('postgres_changes',{event:'INSERT',schema:'public',table:'civil_case_messages'},p=>caseMessages[name].push(p.new.id));
+  ch.on('postgres_changes',{event:'INSERT',schema:'public',table:'civil_direct_messages'},p=>directMessages[name].push(p.new.id));
+  ch.on('system',{},p=>{
+   if(p?.extension==='postgres_changes'){
+    system[name].push(String(p.status||''));
+    if(p.status==='ok')replicationReady=true;
+    if(p.status==='error')failure=true;
+   }
+  });
+  ch.subscribe(status=>{
+   if(status==='SUBSCRIBED')joined=true;
+   else if(['CHANNEL_ERROR','TIMED_OUT','CLOSED'].includes(status))failure=true;
+  });
+  await until(()=>{assert.ok(!failure,'Realtime registration failed');return joined&&replicationReady;},30000);
+  await until(()=>registered(id)===topics.length,15000);
+  console.log('PASS CIVIL verified Realtime subject and replication registration: '+name);
+ }
+ await subscribe(ownerObserver,owner.id,'owner');
+ await subscribe(otherObserver,other.id,'other');
+ assert.equal(registered(owner.id),topics.length);
+ assert.equal(registered(other.id),topics.length);
  phase='realtime-event-delivery';
- // Password recovery can revoke the other user's old session. Reconnect with
- // the verified new session before the final two-user control writes.
- await other.c.removeAllChannels();
- await subscribe({c:newSession,id:other.id},'other');
  const ownerControl=await owner.repo.createCase({...input,title:'Realtime owner control'});
  const otherControl=await createCivilRepository(newSession).createCase({...input,title:'Realtime other control'});
+ // Distinct control writes for both identities; no mutation retry.
  const probeOwner=randomUUID(),probeOther=randomUUID();
  sql("insert into public.civil_realtime_probe(id,owner_id) values ('"+probeOwner+"','"+owner.id+"'),('"+probeOther+"','"+other.id+"')");
  try{await until(()=>events.owner.includes(ownerControl)&&events.other.includes(otherControl)&&probes.owner.includes(probeOwner)&&probes.other.includes(probeOther),45000);}
@@ -197,7 +222,17 @@ async function main(){
  await sleep(2500);
  assert.ok(!events.other.includes(caseId)&&!events.owner.includes(controlId)&&!events.other.includes(ownerControl)&&!events.owner.includes(otherControl),'Cross-account realtime event');
  assert.ok(!probes.other.includes(probeOwner)&&!probes.owner.includes(probeOther),'Cross-account control event');
- console.log('PASS CIVIL actual Realtime event delivery and cross-account isolation');
+ console.log('PASS CIVIL actual Realtime case insert delivery and cross-account isolation');
+ phase='realtime-update-and-messages';
+ assert.equal(await owner.repo.perform(ownerControl,0,'cancel'),1);
+ assert.equal(await createCivilRepository(newSession).perform(otherControl,0,'cancel'),1);
+ const message=await check(owner.c.from('civil_case_messages').insert({case_id:caseId,sender_id:owner.id,body:'Realtime case fixture'}).select('id').single());
+ const direct=await check(owner.c.from('civil_direct_messages').insert({client_id:owner.id,expert_id:expert.id,sender_id:owner.id,body:'Realtime direct fixture'}).select('id').single());
+ await until(()=>caseUpdates.owner.some(x=>x.id===ownerControl&&x.revision===1)&&caseUpdates.other.some(x=>x.id===otherControl&&x.revision===1)&&caseMessages.owner.includes(message.id)&&directMessages.owner.includes(direct.id),45000);
+ await sleep(2500);
+ assert.ok(!caseUpdates.other.some(x=>x.id===ownerControl)&&!caseUpdates.owner.some(x=>x.id===otherControl),'Cross-account update event');
+ assert.ok(!caseMessages.other.includes(message.id)&&!directMessages.other.includes(direct.id),'Cross-account message event');
+ console.log('PASS CIVIL Realtime case updates, case/direct messages and cross-account isolation');
  phase='complete';
  console.log('PASS CIVIL isolated Supabase baseline acceptance; production HOLD remains');
 }
