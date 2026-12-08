@@ -650,8 +650,8 @@ returns table("id" uuid,"actorId" uuid,"state" text,"email" text,"token" text,"n
 language plpgsql security definer set search_path = '' as $$
 begin
  if not civil_private.is_admin_actor(p_actor) then raise exception 'not authorized' using errcode='42501'; end if;
- update civil_private.civil_invitations set state='expired',updated_at=now()
-  where id=p_intent and state='pending' and expires_at<=now();
+ update civil_private.civil_invitations i set state='expired',updated_at=now()
+  where i.id=p_intent and i.state='pending' and i.expires_at<=now();
  return query
   select i.id,p_actor,i.state,i.email,i.token::text,i.display_name
   from civil_private.civil_invitations i where i.id=p_intent;

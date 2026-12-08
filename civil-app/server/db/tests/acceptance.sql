@@ -510,9 +510,9 @@ end $msgdone2$;
 -- preserved, and a concurrent confirm waits instead of overtaking it.
 reset role;
 update public.civil_profiles set enabled=true where id='00000000-0000-4000-8000-000000000001';
+set role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000001',false);
 select set_config('civil.test.case3',public.civil_case_create('service','electric','ordering case','synthetic description','Qeshm')::text,false);
-set role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000005',false);
 select public.civil_case_action(current_setting('civil.test.case3')::uuid,0,'assign',p_expert=>'00000000-0000-4000-8000-000000000003');
 select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000003',false);
