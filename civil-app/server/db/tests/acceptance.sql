@@ -192,7 +192,7 @@ do $inv10$ begin
  if not exists(select 1 from public.civil_profiles where id='00000000-0000-4000-8000-000000000008' and role='expert' and password_ready and not enabled) then raise exception 'invited expert state'; end if;
 end $inv10$;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000005',false);
-perform public.civil_admin_profile('00000000-0000-4000-8000-000000000008',p_enabled=>true);
+select public.civil_admin_profile('00000000-0000-4000-8000-000000000008',p_enabled=>true);
 do $inv11$ begin
  begin perform public.civil_admin_profile('00000000-0000-4000-8000-000000000005',p_enabled=>false); raise exception 'self lockout accepted';
  exception when object_not_in_prerequisite_state then null; end;
