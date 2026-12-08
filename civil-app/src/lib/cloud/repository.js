@@ -1,0 +1,95 @@
+// Data API adapter for the verified CIVIL SQL proposal (checkpoint G).
+// Browser calls only with an injected CIVIL authenticated SDK client.
+// No direct mutations, elevated keys, local/demo fallback or automatic write retries.
+import {states,stageForStatus} from '../cases.js';
+const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const ROLES=new Set(['client','expert','admin']);
+const CATEGORIES=new Set(['contract','repair','paint','brick','renovate','door','cabinet','electric','plumbing','tile','ac']);
+export class CivilDataError extends Error {
+  constructor(code){super(code);this.name='CivilDataError';this.code=code;}
+}
+const invalid=()=>{throw new CivilDataError('contract_invalid');};
+const id=value=>typeof value==='string'&&UUID.test(value)?value:invalid();
+const amount=value=>{
+  if(value===null||value==='')return null;
+  if(typeof value==='string'&&!/^\d+$/.test(value))return invalid();
+  const n=Number(value);
+  return Number.isSafeInteger(n)&&n>=0&&n<=1e12?n:invalid();
+};
+const integer=value=>Number.isSafeInteger(value)&&value>=0?value:invalid();
+const string=value=>typeof value==='string'?value:invalid();
+const date=value=>value===null||value===''||value===undefined?null:typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value)?value:invalid();
+function classify(error,write){
+  if(error?.code==='40001')return 'stale_revision';
+  if(error?.code==='42501'||error?.status===401||error?.status===403)return 'access_denied';
+  if(['22023','23514','23502','22007','22P02'].includes(error?.code))return 'invalid_request';
+  return write?'write_unknown':'read_failed';
+}
+async function request(fn,write=false){
+  let response;
+  try{response=await fn();}catch{throw new CivilDataError(write?'write_unknown':'read_failed');}
+  if(!response||response.error)throw new CivilDataError(classify(response?.error,write));
+  if(!Object.hasOwn(response,'data'))throw new CivilDataError(write?'write_unknown':'contract_invalid');
+  return response.data;
+}
+function committedResult(fn){try{return fn();}catch{throw new CivilDataError('write_unknown');}}
+const fields='id,client_id,expert_id,kind,category,title,description,address,requested_date,budget,quote,status,revision,rating,review_text,created_at,updated_at';
+export function mapCase(row){
+  if(!row||!Object.hasOwn(states,row.status)||!['project','service'].includes(row.kind)||!CATEGORIES.has(row.category))return invalid();
+  const rating=row.rating===null?null:integer(row.rating);
+  if(rating!==null&&(rating<1||rating>5))return invalid();
+  const out={id:id(row.id),clientId:id(row.client_id),expert:row.expert_id===null?'':id(row.expert_id),kind:row.kind,category:row.category,title:string(row.title),description:string(row.description),address:string(row.address),date:date(row.requested_date)||'',budget:amount(row.budget),quote:amount(row.quote),status:row.status,stage:stageForStatus(row.status),revision:integer(row.revision),created:string(row.created_at),updated:string(row.updated_at),review:rating===null?null:{rating,text:row.review_text??''}};
+  if(row.kind==='project')out.projectName=out.title;
+  return out;
+}
+function mapEvent(row){
+  if(!ROLES.has(row.actor_role))return invalid();
+  return {caseId:id(row.case_id),revision:integer(row.revision),actor:id(row.actor_id),role:row.actor_role,action:string(row.action),note:string(row.note),at:string(row.created_at)};
+}
+// Keyset pagination avoids silent truncation at the default Data API row limit.
+// Bounded result size; fail closed rather than returning an incomplete workspace.
+async function list(client,table,columns,sortKey,map,filter){
+  const rows=[];let last=null;
+  for(let page=0;page<100;page++){
+    const data=await request(()=>{
+      let q=client.from(table).select(columns);
+      if(filter)q=q.eq(filter[0],filter[1]);
+      if(last!==null)q=q.gt(sortKey,last);
+      return q.order(sortKey,{ascending:true}).limit(100);
+    });
+    if(!Array.isArray(data)||data.length>100)return invalid();
+    if(data.length===0)return rows;
+    for(const row of data){
+      const key=row[sortKey];
+      if(key===undefined||key===null||(last!==null&&key<=last))return invalid();
+      rows.push(map(row));last=key;
+    }
+  }
+  throw new CivilDataError('workspace_limit');
+}
+export function createCivilRepository(client){
+  if(typeof client?.from!=='function'||typeof client?.rpc!=='function')throw new CivilDataError('not_configured');
+  return Object.freeze({
+    async loadAccess(userId){
+      const data=await request(()=>client.from('civil_profiles').select('id,role,display_name,enabled,password_ready').eq('id',id(userId)).maybeSingle());
+      if(data===null)return null;
+      if(id(data.id)!==userId||!ROLES.has(data.role)||typeof data.enabled!=='boolean'||typeof data.password_ready!=='boolean')return invalid();
+      return {id:data.id,role:data.role,displayName:string(data.display_name),enabled:data.enabled,passwordReady:data.password_ready};
+    },
+    listCases(){return list(client,'civil_cases',fields,'id',mapCase);},
+    listEvents(caseId){return list(client,'civil_case_events','case_id,revision,actor_id,actor_role,action,note,created_at','revision',mapEvent,['case_id',id(caseId)]);},
+    async createCase(input){
+      if(!['project','service'].includes(input.kind)||!CATEGORIES.has(input.category))return invalid();
+      const p={p_kind:input.kind,p_category:input.category,p_title:string(input.title),p_description:string(input.description),p_address:string(input.address),p_date:date(input.date),p_budget:amount(input.budget??null),p_expert:input.expert?id(input.expert):null};
+      const created=await request(()=>client.rpc('civil_case_create',p),true);
+      return committedResult(()=>id(created));
+    },
+    async perform(caseId,revision,action,input={}){
+      const actions=new Set(['assign','accept','decline','quote','approve','revise','start','report','submit','confirm','rework','cancel','review','message']);
+      if(!actions.has(action))return invalid();
+      const p={p_case:id(caseId),p_revision:integer(revision),p_action:action,p_expert:action==='assign'?id(input.expert):null,p_amount:action==='quote'?amount(input.amount):null,p_note:typeof input.text==='string'?input.text:'',p_rating:action==='review'?integer(Number(input.rating)):null};
+      const next=await request(()=>client.rpc('civil_case_action',p),true);
+      return committedResult(()=>{if(integer(next)!==revision+1)return invalid();return next;});
+    }
+  });
+}
