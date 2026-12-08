@@ -49,7 +49,13 @@ jobs:
         if: matrix.suite == 'baseline'
         working-directory: civil-app
         run: |
-          npm install --no-save --package-lock=false --no-audit --no-fund playwright@1.58.2
+          # Install the pinned browser driver in an isolated prefix. Never let
+          # a second npm install re-resolve or remove locked app dependencies.
+          driver="$(mktemp -d)"
+          npm install --prefix "$driver" --no-save --package-lock=false --no-audit --no-fund playwright@1.58.2
+          test ! -e node_modules/playwright
+          ln -s "$driver/node_modules/playwright" node_modules/playwright
+          node --input-type=module -e "import {rollup} from 'rollup'; import {version} from 'node:process'; if(typeof rollup!=='function') throw Error('Locked Rollup unavailable'); console.log('READY locked Rollup '+version);"
           node node_modules/playwright/cli.js install --with-deps chromium
       - uses: supabase/setup-cli@v1
         with:

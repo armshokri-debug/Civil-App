@@ -44,7 +44,13 @@ jobs:
         timeout-minutes: 4
         working-directory: civil-app
         run: |
-          npm install --no-save --package-lock=false --no-audit --no-fund playwright@1.58.2
+          # Install the pinned browser driver in an isolated prefix. Never let
+          # a second npm install re-resolve or remove locked app dependencies.
+          driver="$(mktemp -d)"
+          npm install --prefix "$driver" --no-save --package-lock=false --no-audit --no-fund playwright@1.58.2
+          test ! -e node_modules/playwright
+          ln -s "$driver/node_modules/playwright" node_modules/playwright
+          node --input-type=module -e "import {rollup} from 'rollup'; import {version} from 'node:process'; if(typeof rollup!=='function') throw Error('Locked Rollup unavailable'); console.log('READY locked Rollup '+version);"
           node --input-type=module -e "import {chromium,webkit} from 'playwright'; import {existsSync} from 'node:fs'; for(const b of [chromium,webkit]){if(!existsSync(b.executablePath())) throw Error('Missing preinstalled '+b.name()); console.log('READY '+b.name());}"
       - name: Validate mobile and desktop UI in Chromium and WebKit
         timeout-minutes: 12
