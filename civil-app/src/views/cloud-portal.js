@@ -2,16 +2,18 @@ import {createCivilCloudRuntime} from '../lib/cloud/runtime.js';
 import {observeCivilChanges} from '../lib/cloud/realtime.js';
 import {canSendDirect} from '../lib/cloud/direct-messages.js';
 import {createAuthMarkers} from '../lib/auth/markers.js';
+import {createAccountService,validPassword} from '../lib/auth/account.js';
 import {states,stages,requestCategory} from '../lib/cases.js';
 import {categories,label,money,fa} from '../data/catalog.js';
 import {createUi} from '../ui/primitives.js';
 
 const roles={client:'مشتری',expert:'متخصص',admin:'مدیر سیویل'};
 const labels={create:'ثبت درخواست',assign:'تخصیص متخصص',accept:'پذیرش کار',decline:'رد پیشنهاد کار',quote:'ارسال پیشنهاد قیمت',approve:'تأیید قیمت',revise:'درخواست اصلاح قیمت',start:'شروع اجرا',report:'ثبت گزارش پیشرفت',submit:'ارسال گزارش پایان کار',confirm:'تأیید تحویل',rework:'درخواست اصلاح اجرا',review:'ثبت امتیاز',cancel:'لغو درخواست',message:'ثبت یادداشت پرونده'};
-const errors={stale_revision:'اطلاعات پرونده تغییر کرده است. ابتدا وضعیت را به‌روز کنید.',write_unknown:'نتیجه ثبت نامشخص است؛ قبل از تلاش دوباره وضعیت را بررسی کنید.',access_denied:'دسترسی مجاز نیست.',session_changed:'نشست تغییر کرده است. دوباره وارد شوید.',mutation_busy:'عملیات دیگری در حال انجام است.',invalid_request:'اطلاعات واردشده معتبر نیست.',read_failed:'دریافت اطلاعات ناموفق بود.'};
+const errors={auth_failed:'درخواست تأیید نشد؛ اطلاعات یا اعتبار پیوند را بررسی کنید.',auth_unverified:'ابتدا مالکیت ایمیل خود را تأیید کنید.',auth_unknown:'نتیجه تغییر حساب نامشخص است؛ دوباره وارد شوید و وضعیت را بررسی کنید.',password_invalid:'رمز عبور و تکرار آن باید یکسان و حداقل ۱۲ نویسه باشد.',auth_link_invalid:'پیوند معتبر نیست یا منقضی شده است.',stale_revision:'اطلاعات پرونده تغییر کرده است. ابتدا وضعیت را به‌روز کنید.',write_unknown:'نتیجه ثبت نامشخص است؛ قبل از تلاش دوباره وضعیت را بررسی کنید.',access_denied:'دسترسی مجاز نیست.',session_changed:'نشست تغییر کرده است. دوباره وارد شوید.',mutation_busy:'عملیات دیگری در حال انجام است.',invalid_request:'اطلاعات واردشده معتبر نیست.',read_failed:'دریافت اطلاعات ناموفق بود.'};
 const issue=e=>errors[e?.code]||'عملیات انجام نشد. وضعیت حساب و اتصال را بررسی کنید.';
 const draft=()=>({kind:'project',category:'contract',title:'',description:'',address:'',date:'',budget:'',expert:''});
-export function createCloudPortal(React,client){
+export function createCloudPortal(React,client,initialLink=null){
+ const account=createAccountService(client);
  const {h,el,btn,icon}=createUi(React);
  // Explicit control name: a wrapped select's option text must not become
  // part of its accessible name. Keep the existing visual label/layout.
@@ -127,13 +129,95 @@ export function createCloudPortal(React,client){
  }
  return function CloudPortal(){
   const [state,setState]=React.useState({status:'loading'}),[busy,setBusy]=React.useState(false),[notice,setNotice]=React.useState('');
+  const [flow,setFlow]=React.useState(()=>initialLink?.kind==='invite'?{kind:'signup'}:initialLink?{kind:'link',link:initialLink}:null);
+  const [invite,setInvite]=React.useState(initialLink?.kind==='invite'?initialLink.token:'');
   const runtime=React.useRef(null),lock=React.useRef(false),mounted=React.useRef(false);
   React.useEffect(()=>{mounted.current=true;const r=createCivilCloudRuntime({client,markers:createAuthMarkers(),onChange:s=>{if(mounted.current)setState(s);}});runtime.current=r;r.start().catch(()=>{if(mounted.current)setState({status:'no-access'});});return()=>{mounted.current=false;r.dispose();runtime.current=null;};},[]);
   const run=async fn=>{if(lock.current||!runtime.current)return;lock.current=true;setBusy(true);setNotice('');try{await fn(runtime.current);}catch(e){if(mounted.current)setNotice(issue(e));}finally{lock.current=false;if(mounted.current)setBusy(false);}};
-  const leave=()=>run(r=>r.signOut());
-  const login=e=>{e.preventDefault();const f=e.currentTarget,fields=new FormData(f),email=String(fields.get('email')||'').trim(),password=String(fields.get('password')||'');f.reset();run(async r=>{const response=await client.auth.signInWithPassword({email,password});if(response.error)throw Error('sign-in');await r.start();});};
+  const finish=async(r,message)=>{
+   // Block every workspace until logout is positively acknowledged. A failed
+   // logout may be retried; the already acknowledged mutation is not repeated.
+   setFlow({kind:'signout',message});
+   await r.signOut();
+   setInvite('');setFlow(null);setNotice(message);
+  };
+  const leave=()=>run(r=>finish(r,'از حساب خارج شدید.'));
+  const values=e=>{e.preventDefault();const f=e.currentTarget,d=new FormData(f);const val=k=>String(d.get(k)||'');return {f,val};};
+  const login=e=>{
+   const {f,val}=values(e),email=val('email').trim(),password=val('password');f.reset();
+   run(async r=>{
+    const response=await client.auth.signInWithPassword({email,password});
+    if(response.error)throw Error('sign-in');
+    // Explicitly block the workspace until the verified server profile is read.
+    setFlow({kind:'checking'});
+    try{
+     const profile=await account.inspect(response.data?.user?.id);
+     if(!profile.passwordReady){
+      r.beginFlow('invite');setFlow({kind:'activate',id:profile.id});return;
+     }
+     if(!profile.enabled){setFlow({kind:'blocked'});return;}
+     const next=await r.start();
+     setFlow(next.status==='ready'?null:{kind:'blocked'});
+    }catch(e){setFlow({kind:'blocked'});throw e;}
+   });
+  };
+  const confirmLink=()=>run(async r=>{
+   const link=flow?.link;
+   if(!link||link.kind==='invalid')throw Object.assign(Error('invalid link'),{code:'auth_link_invalid'});
+   // Set blocker before verifyOtp, whose auth event may otherwise look like
+   // normal sign-in. Never permit an OTP callback to mount a workspace.
+   r.beginFlow(link.kind==='reset'?'recovery':'invite');
+   const profile=await account.verify(link.kind,link.token);
+   if(link.kind==='reset'){setFlow({kind:'reset',id:profile.id});return;}
+   if(!profile.passwordReady){setFlow({kind:'activate',id:profile.id});return;}
+   await finish(r,'ایمیل تأیید شد. دوباره وارد شوید.');
+  });
+  const activate=e=>{
+   const {val}=values(e),name=val('displayName'),token=val('invitation');
+   run(async r=>{
+    const result=await account.activate(flow.id,name,token);
+    await finish(r,result.role==='expert'?'حساب متخصص فعال‌سازی شد و منتظر تأیید مدیر است.':'حساب فعال شد. اکنون وارد شوید.');
+   });
+  };
+  const reset=e=>{
+   const {f,val}=values(e),password=val('newPassword'),confirm=val('confirmPassword');
+   if(!validPassword(password,confirm)){setNotice(errors.password_invalid);return;}
+   f.reset();run(async r=>{await account.reset(flow.id,password,confirm);await finish(r,'رمز عبور تغییر کرد. با رمز جدید وارد شوید.');});
+  };
+  const signup=e=>{
+   const {f,val}=values(e),email=val('email'),password=val('newPassword'),confirm=val('confirmPassword'),name=val('displayName');
+   if(!validPassword(password,confirm)){setNotice(errors.password_invalid);return;}
+   f.reset();run(async r=>{
+    const data=await account.signup(email,password,confirm,name,window.location.href);
+    // Even if email confirmation is disabled in an environment, no automatic
+    // CIVIL access is granted. Activation always rechecks verified email.
+    if(data?.session){setFlow({kind:'signout',message:'ثبت‌نام انجام شد. پس از تأیید ایمیل وارد شوید.'});await r.signOut();}
+    setFlow(null);setNotice('درخواست ثبت‌نام ثبت شد. پس از تأیید ایمیل وارد شوید.');
+   });
+  };
+  const requestReset=e=>{
+   const {f,val}=values(e),email=val('email');f.reset();
+   run(async()=>{try{await account.requestReset(email,window.location.href);}catch(e){if(e?.code!=='auth_failed')throw e;}setFlow(null);setNotice('درخواست بررسی شد. در صورت وجود حساب و تنظیم صحیح ایمیل، پیوند بازیابی را دریافت خواهید کرد.');});
+  };
+  const message=()=>notice&&h('p',{role:'status'},notice);
+  const passFields=()=>[field('رمز عبور جدید',{name:'newPassword',type:'password',autoComplete:'new-password',dir:'ltr',required:true,minLength:12,maxLength:128,disabled:busy}),field('تکرار رمز عبور',{name:'confirmPassword',type:'password',autoComplete:'new-password',dir:'ltr',required:true,minLength:12,maxLength:128,disabled:busy})];
+  const emailField=()=>field('ایمیل',{name:'email',type:'email',autoComplete:'username',dir:'ltr',required:true,disabled:busy});
+  const submit=label=>h('button',{type:'submit',className:'primary big',disabled:busy},label);
+  const authForm=(onSubmit,...children)=>h('form',{className:'civil-cloud-form',onSubmit},...children);
+  const goLogin=()=>{setFlow(null);setNotice('');};
+  if(flow){
+   let content;
+   if(flow.kind==='signup')content=h(React.Fragment,null,h('h2',null,'ثبت‌نام سیویل'),h('p',{className:'muted'},invite?'دعوت متخصص یا مشتری پس از تأیید ایمیل و بررسی کد معتبر فعال می‌شود. کد دعوت را برای فعال‌سازی نگه دارید.':'حساب جدید پس از تأیید ایمیل و فعال‌سازی ساخته می‌شود.'),authForm(signup,field('نام و نام خانوادگی',{name:'displayName',maxLength:120,required:true,disabled:busy}),emailField(),...passFields(),submit('ثبت‌نام')),btn('بازگشت به ورود',goLogin,'secondary big',null,{disabled:busy}));
+   else if(flow.kind==='request-reset')content=h(React.Fragment,null,h('h2',null,'بازیابی رمز عبور'),authForm(requestReset,emailField(),submit('درخواست پیوند بازیابی')),btn('بازگشت به ورود',goLogin,'secondary big',null,{disabled:busy}));
+   else if(flow.kind==='link')content=h(React.Fragment,null,h('h2',null,flow.link.kind==='reset'?'تأیید پیوند بازیابی':flow.link.kind==='verify'?'تأیید ایمیل':'پیوند نامعتبر'),flow.link.kind!=='invalid'&&btn('تأیید پیوند',confirmLink,'primary big',null,{disabled:busy}),btn('لغو و خروج',leave,'secondary big',null,{disabled:busy}));
+   else if(flow.kind==='activate')content=h(React.Fragment,null,h('h2',null,'فعال‌سازی حساب'),h('p',{className:'muted'},'اگر دعوت‌نامه دارید، کد دعوت را وارد کنید. نقش شما توسط سرور تعیین می‌شود.'),authForm(activate,field('نام و نام خانوادگی',{name:'displayName',maxLength:120,required:true,disabled:busy}),field('کد دعوت (اختیاری)',{name:'invitation',defaultValue:invite,dir:'ltr',maxLength:36,disabled:busy,autoComplete:'off'}),submit('فعال‌سازی')),btn('خروج',leave,'secondary big',null,{disabled:busy}));
+   else if(flow.kind==='reset')content=h(React.Fragment,null,h('h2',null,'تعیین رمز عبور جدید'),authForm(reset,...passFields(),submit('ثبت رمز جدید')),btn('لغو و خروج',leave,'secondary big',null,{disabled:busy}));
+   else if(flow.kind==='signout')content=h(React.Fragment,null,h('p',null,'برای پایان فرایند، خروج امن از حساب ضروری است.'),btn('تکمیل خروج',()=>run(r=>finish(r,flow.message)),'primary big',null,{disabled:busy}));
+   else content=h(React.Fragment,null,h('p',{role:'status'},flow.kind==='checking'?'در حال بررسی حساب…':'حساب هنوز فعال نیست یا دسترسی آن تأیید نشده است.'),btn('خروج',leave,'secondary big',null,{disabled:busy||flow.kind==='checking'}));
+   return loginShell(h(React.Fragment,null,content,message()));
+  }
   if(state.status==='ready')return h(Workspace,{key:state.profile.id+':'+state.profile.role,runtime:runtime.current,state,leave});
-  if(state.status==='signed-out')return loginShell(h(React.Fragment,null,h('p',{className:'muted'},'ورود با حساب فعال سیویل'),notice&&h('p',{role:'alert'},notice),h('form',{className:'civil-cloud-form',onSubmit:login},field('ایمیل',{name:'email',type:'email',autoComplete:'username',dir:'ltr',required:true,disabled:busy}),field('رمز عبور',{name:'password',type:'password',autoComplete:'current-password',dir:'ltr',required:true,disabled:busy}),h('button',{type:'submit',className:'primary big',disabled:busy},'ورود عملیاتی')),el('p','portal-disclaimer','فعال‌سازی حساب و بازیابی رمز در این پیش‌نمایش ارائه نشده است.')));
-  return loginShell(h(React.Fragment,null,h('p',{role:'status'},state.status==='loading'?'در حال بررسی حساب…':state.status==='reconcile'?errors[state.issue]||'وضعیت پرونده نیازمند بررسی مجدد است.':'حساب فعال نیست یا دسترسی لازم را ندارد.'),notice&&h('p',{role:'alert'},notice),state.status!=='loading'&&btn('بررسی دوباره',()=>run(r=>r.start()),'primary big',null,{disabled:busy}),btn('خروج',leave,'secondary big',null,{disabled:busy})));
+  if(state.status==='signed-out')return loginShell(h(React.Fragment,null,h('p',{className:'muted'},'ورود با حساب سیویل'),message(),authForm(login,emailField(),field('رمز عبور',{name:'password',type:'password',autoComplete:'current-password',dir:'ltr',required:true,disabled:busy}),submit('ورود عملیاتی')),btn('ثبت‌نام',()=>{setFlow({kind:'signup'});setNotice('');},'secondary big',null,{disabled:busy}),btn('فراموشی رمز عبور',()=>{setFlow({kind:'request-reset'});setNotice('');},'text-btn portal-preview-link',null,{disabled:busy})));
+  return loginShell(h(React.Fragment,null,h('p',{role:'status'},state.status==='loading'?'در حال بررسی حساب…':state.status==='reconcile'?errors[state.issue]||'وضعیت پرونده نیازمند بررسی مجدد است.':'حساب فعال نیست یا دسترسی لازم را ندارد.'),message(),state.status==='reconcile'&&btn('بررسی دوباره',()=>run(r=>r.start()),'primary big',null,{disabled:busy}),btn('خروج',leave,'secondary big',null,{disabled:busy})));
  };
 }

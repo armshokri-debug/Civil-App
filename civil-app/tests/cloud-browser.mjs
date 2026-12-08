@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import {build,preview} from 'vite';
 import {chromium} from 'playwright';
-export async function verifyCloudBrowser({url,key,owner,expert,other,admin,ownerPassword,otherPassword,adminPassword}){
+export async function verifyCloudBrowser({url,key,owner,expert,other,admin,ownerPassword,otherPassword,adminPassword,pending,invited,invitedToken,replacement,recoveryLink,approveInvited}){
  assert.equal(process.env.GITHUB_ACTIONS,'true');
  assert.equal(process.env.CIVIL_LOCAL_ONLY,'1');
  assert.ok(['127.0.0.1','localhost'].includes(new URL(url).hostname));
@@ -164,8 +164,59 @@ export async function verifyCloudBrowser({url,key,owner,expert,other,admin,owner
   assert.deepEqual(messages.map(m=>m.body).sort(),[ownerMessage,expertMessage].sort());
   // The foreign account was independently verified in a fresh browser session above.
   assert.deepEqual(faults,[]);
-  await context.close();
   console.log('PASS CIVIL real browser full project lifecycle, private case conversation, rework, final delivery, rating and foreign isolation');
+  const authenticate=async(u,pw)=>{
+   await p.getByLabel('ایمیل',{exact:true}).fill(u.email);
+   await p.getByLabel('رمز عبور',{exact:true}).fill(pw);
+   await button('ورود عملیاتی').click();
+  };
+  const activate=async(name,token='')=>{
+   await p.getByRole('heading',{name:'فعال‌سازی حساب',exact:true}).waitFor();
+   assert.equal(await p.locator('.civil-cloud-main').count(),0);
+   await p.getByLabel('نام و نام خانوادگی',{exact:true}).fill(name);
+   await p.getByLabel('کد دعوت (اختیاری)',{exact:true}).fill(token);
+   await button('فعال‌سازی').click();
+  };
+  mark('account-self-activation');
+  await authenticate(pending,pending.password);
+  await activate('Browser self client');
+  await p.getByText('حساب فعال شد. اکنون وارد شوید.',{exact:true}).waitFor();
+  await enter(pending,pending.password,'activated-client');
+  await leave();
+  mark('account-invited-activation');
+  await p.goto('http://127.0.0.1:4175/?invite='+encodeURIComponent(invitedToken));
+  await p.getByRole('heading',{name:'ثبت‌نام سیویل',exact:true}).waitFor();
+  assert.equal(new URL(p.url()).search,'');
+  await button('بازگشت به ورود').click();
+  await authenticate(invited,invited.password);
+  await activate('Browser invited expert','00000000-0000-4000-8000-000000000000');
+  await p.getByText('درخواست تأیید نشد؛ اطلاعات یا اعتبار پیوند را بررسی کنید.',{exact:true}).waitFor();
+  assert.equal(await p.locator('.civil-cloud-main').count(),0);
+  await activate('Browser invited expert',invitedToken);
+  await p.getByText('حساب متخصص فعال‌سازی شد و منتظر تأیید مدیر است.',{exact:true}).waitFor();
+  await authenticate(invited,invited.password);
+  await p.getByText('حساب هنوز فعال نیست یا دسترسی آن تأیید نشده است.',{exact:true}).waitFor();
+  assert.equal(await p.locator('.civil-cloud-main').count(),0);
+  await button('خروج').click();
+  await p.getByLabel('ایمیل',{exact:true}).waitFor();
+  await approveInvited();
+  await enter(invited,invited.password,'approved-expert');await leave();
+  mark('account-recovery-link');
+  const recoveryToken=await recoveryLink();
+  await p.goto('http://127.0.0.1:4175/?reset='+encodeURIComponent(recoveryToken));
+  await p.getByRole('heading',{name:'تأیید پیوند بازیابی',exact:true}).waitFor();
+  assert.equal(new URL(p.url()).search,'');
+  await button('تأیید پیوند').click();
+  await p.getByRole('heading',{name:'تعیین رمز عبور جدید',exact:true}).waitFor();
+  assert.equal(await p.locator('.civil-cloud-main').count(),0);
+  await p.getByLabel('رمز عبور جدید',{exact:true}).fill(replacement);
+  await p.getByLabel('تکرار رمز عبور',{exact:true}).fill(replacement);
+  await button('ثبت رمز جدید').click();
+  await p.getByText('رمز عبور تغییر کرد. با رمز جدید وارد شوید.',{exact:true}).waitFor();
+  await enter(pending,replacement,'recovered-client');await leave();
+  assert.deepEqual(faults,[]);
+  await context.close();
+  console.log('PASS CIVIL real browser account activation, invitation denial/approval, password recovery and secure sign-out');
  }catch(e){
   // Never publish form values, URLs, tokens, response bodies, stack traces
   // or raw Playwright error text. Only fixed stage names and safe UI state.
