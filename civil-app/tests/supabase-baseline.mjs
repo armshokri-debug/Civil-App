@@ -248,11 +248,33 @@ async function main(){
   const link=await check(admin.auth.admin.generateLink({type:'recovery',email:pending.email}));
   return link.properties.hashed_token;
  };
+ const {createInviteService,createInviteHttpHandler}=await import('../server/core/invite-service.js');
+ const sent=[];
+ const inviteService=createInviteService({authClient:guest,deliveryClient:admin,appUrl:'https://civil.example.test/',mailConfig:{enabled:true,apiKey:'synthetic-no-network',from:'CIVIL <civil@example.test>',fetchImpl:async(endpoint,options)=>{
+  assert.equal(endpoint,'https://api.resend.com/emails');
+  const body=JSON.parse(options.body);
+  sent.push({body,key:options.headers['Idempotency-Key']});
+  return {ok:true,status:200};
+ }}});
+ const inviteHandler=createInviteHttpHandler({service:inviteService,origin:'http://127.0.0.1:4175'});
  const verifyAdminChanges=async draftEmail=>{
   const users=await check(manager.c.rpc('civil_admin_users'));
   assert.equal(users.find(u=>u.id===invited.id).enabled,true);
   const rows=await check(manager.c.rpc('civil_invite_list'));
   assert.equal(rows.find(i=>i.email===draftEmail).state,'cancelled');
+  const sentIntent=rows.find(i=>i.email===draftEmail).id;
+  assert.equal((await manager.repo.listInviteDelivery()).find(i=>i.id===sentIntent).outcome,'accepted');
+  assert.equal(sent.length,1);assert.deepEqual(sent[0].body.to,[draftEmail]);
+  assert.match(sent[0].key,/^civil\.invite\.[a-f0-9-]{36}$/);
+  assert.match(sent[0].body.html,/https:\/\/civil\.example\.test\/\?invite=[a-f0-9-]{36}/);
+  const managerJwt=(await check(manager.c.auth.getSession())).session.access_token;
+  const ownerJwt=(await check(owner.c.auth.getSession())).session.access_token;
+  assert.equal((await inviteService(managerJwt,sentIntent)).status,409);
+  assert.equal((await inviteService(ownerJwt,intent)).status,403);
+  assert.equal(sent.length,1);
+  await denied(manager.c.rpc('civil_invite_claim_once',{p_actor:manager.id,p_intent:intent}));
+  await denied(owner.c.rpc('civil_invite_delivery_status'));
+  console.log('PASS CIVIL authenticated invitation endpoint, provider acceptance, durable status and browser/non-admin denial');
   assert.equal(rows.find(i=>i.email===invitedEmail).state,'accepted');
   assert.ok(rows.every(i=>!Object.hasOwn(i,'token')));
   assert.deepEqual((await manager.repo.listAdminExpertSkills()).find(s=>s.id===invited.id).skills,['electric']);
@@ -297,7 +319,7 @@ async function main(){
   console.log('PASS CIVIL real private browser image bytes, participant access, foreign denial and closed-case/admin path guards');
  };
  const {verifyCloudBrowser}=await import('./cloud-browser.mjs');
- await verifyCloudBrowser({url:url.origin,key:anon,owner,expert,other,admin:manager,ownerPassword:owner.password,otherPassword:freshPassword,adminPassword:manager.password,pending,invited,invitedToken,replacement,recoveryLink,verifyAdminChanges,verifyCaseMedia});
+ await verifyCloudBrowser({url:url.origin,key:anon,owner,expert,other,admin:manager,ownerPassword:owner.password,otherPassword:freshPassword,adminPassword:manager.password,pending,invited,invitedToken,replacement,recoveryLink,verifyAdminChanges,verifyCaseMedia,inviteHandler});
  phase='browser-account-server-verification';
  const finalAccount=client(anon);
  await denied(finalAccount.auth.signInWithPassword({email:pending.email,password:pending.password}));
@@ -308,6 +330,19 @@ async function main(){
  const finalInvited=await createCivilRepository(invitedAccount).loadAccess(invited.id);
  assert.equal(finalInvited.role,'expert');assert.equal(finalInvited.enabled,true);
  console.log('PASS CIVIL independent browser account activation, recovered password and invited role verification');
+ phase='invitation-claim-concurrency-quota';
+ const createIntent=async()=>check(manager.c.rpc('civil_invite_create',{p_email:'quota-'+randomUUID()+'@example.test',p_role:'expert'}));
+ const claimIntent=await createIntent();
+ const jwt=(await check(manager.c.auth.getSession())).session.access_token;
+ const results=await Promise.all([inviteService(jwt,claimIntent),inviteService(jwt,claimIntent)]);
+ assert.deepEqual(results.map(x=>x.status).sort(),[202,409]);
+ assert.equal(sent.length,2);
+ for(let i=2;i<10;i++){const id=await createIntent();assert.equal((await inviteService(jwt,id)).status,202);}
+ assert.equal(sent.length,10);
+ const over=await createIntent();
+ assert.equal((await inviteService(jwt,over)).status,429);
+ assert.equal(sent.length,10);
+ console.log('PASS CIVIL concurrent invitation claim and durable per-administrator quota; no external mail sent');
  phase='complete';
  console.log('PASS CIVIL isolated Supabase baseline acceptance; production HOLD remains');
 }

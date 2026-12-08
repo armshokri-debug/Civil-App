@@ -2,6 +2,7 @@ import {createCivilCloudRuntime} from '../lib/cloud/runtime.js';
 import {observeCivilChanges} from '../lib/cloud/realtime.js';
 import {canSendDirect} from '../lib/cloud/direct-messages.js';
 import {validateImage} from '../lib/cloud/case-media.js';
+import {requestInviteDelivery} from '../lib/cloud/invite-client.js';
 import {createAuthMarkers} from '../lib/auth/markers.js';
 import {createAccountService,validPassword} from '../lib/auth/account.js';
 import {states,stages,requestCategory} from '../lib/cases.js';
@@ -10,10 +11,10 @@ import {createUi} from '../ui/primitives.js';
 
 const roles={client:'مشتری',expert:'متخصص',admin:'مدیر سیویل'};
 const labels={create:'ثبت درخواست',assign:'تخصیص متخصص',accept:'پذیرش کار',decline:'رد پیشنهاد کار',quote:'ارسال پیشنهاد قیمت',approve:'تأیید قیمت',revise:'درخواست اصلاح قیمت',start:'شروع اجرا',report:'ثبت گزارش پیشرفت',submit:'ارسال گزارش پایان کار',confirm:'تأیید تحویل',rework:'درخواست اصلاح اجرا',review:'ثبت امتیاز',cancel:'لغو درخواست',message:'ثبت یادداشت پرونده'};
-const errors={invalid_image:'فقط تصاویر معتبر JPEG، PNG یا WebP تا ۵ مگابایت پذیرفته می‌شوند.',workspace_limit:'تعداد اطلاعات از سقف این نسخه بیشتر است.',auth_failed:'درخواست تأیید نشد؛ اطلاعات یا اعتبار پیوند را بررسی کنید.',auth_unverified:'ابتدا مالکیت ایمیل خود را تأیید کنید.',auth_unknown:'نتیجه تغییر حساب نامشخص است؛ دوباره وارد شوید و وضعیت را بررسی کنید.',password_invalid:'رمز عبور و تکرار آن باید یکسان و حداقل ۱۲ نویسه باشد.',auth_link_invalid:'پیوند معتبر نیست یا منقضی شده است.',stale_revision:'اطلاعات پرونده تغییر کرده است. ابتدا وضعیت را به‌روز کنید.',write_unknown:'نتیجه ثبت نامشخص است؛ قبل از تلاش دوباره وضعیت را بررسی کنید.',access_denied:'دسترسی مجاز نیست.',session_changed:'نشست تغییر کرده است. دوباره وارد شوید.',mutation_busy:'عملیات دیگری در حال انجام است.',invalid_request:'اطلاعات واردشده معتبر نیست.',read_failed:'دریافت اطلاعات ناموفق بود.'};
+const errors={mail_not_configured:'سرویس ارسال ایمیل هنوز تنظیم نشده است.',invitation_unavailable:'این دعوت‌نامه قابل ارسال نیست یا قبلاً برای آن اقدام شده است.',rate_limited:'سقف مجاز ارسال دعوت‌نامه رسیده است.',provider_rejected:'سرویس ایمیل درخواست را نپذیرفت.',delivery_unknown:'نتیجه ارسال نامشخص است؛ وضعیت را بررسی کنید و دوباره ارسال نکنید.',auth_unavailable:'بررسی نشست در سرور ممکن نیست.',invalid_image:'فقط تصاویر معتبر JPEG، PNG یا WebP تا ۵ مگابایت پذیرفته می‌شوند.',workspace_limit:'تعداد اطلاعات از سقف این نسخه بیشتر است.',auth_failed:'درخواست تأیید نشد؛ اطلاعات یا اعتبار پیوند را بررسی کنید.',auth_unverified:'ابتدا مالکیت ایمیل خود را تأیید کنید.',auth_unknown:'نتیجه تغییر حساب نامشخص است؛ دوباره وارد شوید و وضعیت را بررسی کنید.',password_invalid:'رمز عبور و تکرار آن باید یکسان و حداقل ۱۲ نویسه باشد.',auth_link_invalid:'پیوند معتبر نیست یا منقضی شده است.',stale_revision:'اطلاعات پرونده تغییر کرده است. ابتدا وضعیت را به‌روز کنید.',write_unknown:'نتیجه ثبت نامشخص است؛ قبل از تلاش دوباره وضعیت را بررسی کنید.',access_denied:'دسترسی مجاز نیست.',session_changed:'نشست تغییر کرده است. دوباره وارد شوید.',mutation_busy:'عملیات دیگری در حال انجام است.',invalid_request:'اطلاعات واردشده معتبر نیست.',read_failed:'دریافت اطلاعات ناموفق بود.'};
 const issue=e=>errors[e?.code]||'عملیات انجام نشد. وضعیت حساب و اتصال را بررسی کنید.';
 const draft=()=>({kind:'project',category:'contract',title:'',description:'',address:'',date:'',budget:'',expert:''});
-export function createCloudPortal(React,client,initialLink=null){
+export function createCloudPortal(React,client,initialLink=null,{inviteSendEnabled=false}={}){
  const account=createAccountService(client);
  const {h,el,btn,icon}=createUi(React);
  // Explicit control name: a wrapped select's option text must not become
@@ -64,7 +65,7 @@ export function createCloudPortal(React,client,initialLink=null){
  function Workspace({runtime,state,leave}){
   const [view,setView]=React.useState('cases'),[detail,setDetail]=React.useState(null),[experts,setExperts]=React.useState([]),[form,setForm]=React.useState(draft),[action,setAction]=React.useState(''),[note,setNote]=React.useState(''),[amount,setAmount]=React.useState(''),[expert,setExpert]=React.useState(''),[rating,setRating]=React.useState('5'),[message,setMessage]=React.useState(''),[busy,setBusy]=React.useState(false),[notice,setNotice]=React.useState('');
   const [inbox,setInbox]=React.useState({threads:[],experts:[]}),[threadKey,setThreadKey]=React.useState(''),[directText,setDirectText]=React.useState(''),[newExpert,setNewExpert]=React.useState(''),[signal,setSignal]=React.useState(0),[synced,setSynced]=React.useState(0),[liveStatus,setLiveStatus]=React.useState('connecting');
-  const [adminData,setAdminData]=React.useState({users:[],invitations:[],skills:[]}),[adminQuery,setAdminQuery]=React.useState(''),[inviteDraft,setInviteDraft]=React.useState({email:'',role:'expert',name:''}),[confirmAdmin,setConfirmAdmin]=React.useState(null);
+  const [adminData,setAdminData]=React.useState({users:[],invitations:[],skills:[],delivery:[]}),[adminQuery,setAdminQuery]=React.useState(''),[inviteDraft,setInviteDraft]=React.useState({email:'',role:'expert',name:''}),[confirmAdmin,setConfirmAdmin]=React.useState(null);
   const [skillEdit,setSkillEdit]=React.useState(null);
   const live=React.useRef(true),lock=React.useRef(false);
   React.useEffect(()=>{live.current=true;return()=>{live.current=false;};},[]);
@@ -141,6 +142,14 @@ export function createCloudPortal(React,client,initialLink=null){
    const data=await runtime.administration();
    if(live.current){setAdminData(data);setNotice(text);}
   });
+  const deliveryStatus=i=>adminData.delivery.find(d=>d.id===i.id)?.outcome||'pending';
+  const deliveryLabels={not_sent:'ارسال نشده',pending:'در انتظار نتیجه / نیازمند بررسی',accepted:'پذیرش سرویس ایمیل؛ تحویل تأیید نشده',unknown:'نتیجه ارسال نامشخص',rejected:'ردشده توسط سرویس ایمیل'};
+  const sendInvitation=target=>run(async()=>{
+   setConfirmAdmin(null);
+   try{await requestInviteDelivery(client,profile.id,target.id);if(live.current)setNotice('درخواست ارسال توسط سرویس ایمیل پذیرفته شد؛ تحویل تأیید نشده است.');}
+   catch(e){if(live.current)setNotice(issue(e));}
+   if(live.current){const data=await runtime.administration();if(live.current)setAdminData(data);}
+  });
   const accountStatus=u=>!u.passwordReady?'در انتظار فعال‌سازی':u.enabled?'فعال':u.role==='expert'?'در انتظار تأیید / غیرفعال':'غیرفعال';
   const inviteStatus=i=>i.state==='pending'&&Date.parse(i.expiresAt)<=Date.now()?'منقضی':({pending:'در انتظار پذیرش',accepted:'پذیرفته‌شده',expired:'منقضی',cancelled:'لغوشده'})[i.state];
   const adminView=()=>{
@@ -151,25 +160,26 @@ export function createCloudPortal(React,client,initialLink=null){
    const submitConfirmation=()=>{
     if(!confirmAdmin)return;
     const {kind,target}=confirmAdmin;
+    if(kind==='send'){sendInvitation(target);return;}
     if(kind==='cancel')adminWrite(()=>runtime.cancelInvitation(target.id),'دعوت‌نامه لغو شد.');
     else adminWrite(()=>runtime.setAccountEnabled(target.id,kind==='enable'),kind==='enable'?'دسترسی حساب فعال شد.':'دسترسی حساب غیرفعال شد.');
    };
    return el('section','civil-cloud-section',
     el('div','section-heading',h('h1',null,'مدیریت کاربران و دعوت‌نامه‌ها'),btn('به‌روزرسانی مدیریت',openAdministration,'secondary',null,{disabled:busy})),
     el('div','panel civil-cloud-form',h('h2',null,'ثبت دعوت‌نامه'),
-     h('p',{className:'muted'},'ثبت دعوت‌نامه به معنی ارسال ایمیل نیست. ارسال امن هنوز متصل نشده است.'),
+     h('p',{className:'muted'},inviteSendEnabled?'ثبت دعوت‌نامه به معنی ارسال ایمیل نیست. ارسال نیازمند تأیید جداگانه است.':'ثبت دعوت‌نامه به معنی ارسال ایمیل نیست. سرویس ارسال هنوز فعال نشده است.'),
      h('form',{className:'civil-cloud-form',onSubmit:e=>{e.preventDefault();const input={...inviteDraft};adminWrite(()=>runtime.createInvitation(input),'دعوت‌نامه ثبت شد؛ ایمیل ارسال نشده است.',()=>setInviteDraft({email:'',role:'expert',name:''}));}},
       draftField('ایمیل دعوت‌شونده','email',{type:'email',maxLength:254,required:true,dir:'ltr'}),
       draftField('نام دعوت‌شونده','name',{maxLength:120}),
       field('نقش دعوت‌شونده',{value:inviteDraft.role,onChange:e=>setInviteDraft(x=>({...x,role:e.target.value})),disabled:busy},'select',[option('expert','متخصص'),option('client','مشتری')]),
       h('button',{type:'submit',className:'primary',disabled:busy},'ثبت دعوت‌نامه'))),
     h('h2',null,'فهرست دعوت‌نامه‌ها'),
-    el('div','civil-cloud-case-grid',...adminData.invitations.map(i=>h('article',{key:i.id,className:'panel','data-invite-id':i.id},h('strong',{dir:'ltr'},i.email),el('p','muted',roles[i.role]+' · '+inviteStatus(i)),el('small','muted','اعتبار تا '+new Date(i.expiresAt).toLocaleDateString('fa-IR')),i.state==='pending'&&Date.parse(i.expiresAt)>Date.now()&&btn('لغو دعوت‌نامه',()=>confirm('cancel',i),'secondary',null,{disabled:busy})))),
+    el('div','civil-cloud-case-grid',...adminData.invitations.map(i=>h('article',{key:i.id,className:'panel','data-invite-id':i.id},h('strong',{dir:'ltr'},i.email),el('p','muted',roles[i.role]+' · '+inviteStatus(i)),el('small','muted','اعتبار تا '+new Date(i.expiresAt).toLocaleDateString('fa-IR')),h('p',{'data-delivery-state':deliveryStatus(i),className:'muted'},deliveryLabels[deliveryStatus(i)]),inviteSendEnabled&&i.state==='pending'&&Date.parse(i.expiresAt)>Date.now()&&deliveryStatus(i)==='not_sent'&&btn('ارسال ایمیل دعوت',()=>confirm('send',i),'primary',null,{disabled:busy}),i.state==='pending'&&Date.parse(i.expiresAt)>Date.now()&&btn('لغو دعوت‌نامه',()=>confirm('cancel',i),'secondary',null,{disabled:busy})))),
     !adminData.invitations.length&&el('p','muted','دعوت‌نامه‌ای ثبت نشده است.'),
     el('div','panel civil-cloud-form',h('h2',null,'حساب‌های کاربری'),field('جستجوی کاربران',{value:adminQuery,onChange:e=>setAdminQuery(e.target.value),disabled:busy}),el('small','muted',fa(users.length)+' حساب')),
     el('div','civil-cloud-case-grid',...users.map(u=>h('article',{key:u.id,className:'panel','data-user-id':u.id},el('strong','',u.displayName),h('p',{dir:'ltr'},u.email),el('small','muted',roles[u.role]+' · '+accountStatus(u)),u.role==='expert'&&u.passwordReady&&el('div','civil-cloud-form',el('p','muted',(adminData.skills.find(s=>s.id===u.id)?.skills||[]).map(label).join(' · ')||'بدون مهارت ثبت‌شده'),btn('ویرایش مهارت‌ها',()=>editSkills(u),'secondary',null,{disabled:busy||!adminData.skills.some(s=>s.id===u.id)})),u.id!==profile.id&&u.role!=='admin'&&u.passwordReady&&btn(u.enabled?'غیرفعال‌سازی حساب':'تأیید و فعال‌سازی',()=>confirm(u.enabled?'disable':'enable',u),'secondary',null,{disabled:busy})))),
     skillEdit&&el('section','panel civil-cloud-form',h('h2',null,'مهارت‌های متخصص'),h('p',null,skillEdit.name),h('p',{className:'muted'},'مهارت‌ها صلاحیت تخصیص پروژه‌های بعدی را تعیین می‌کنند. پرونده‌های موجود تغییر نمی‌کنند.'),...categories.filter(c=>requestCategory(c[0],categories)).map(c=>h('label',{key:c[0],className:'field'},h('input',{type:'checkbox','data-skill-key':c[0],checked:skillEdit.skills.includes(c[0]),disabled:busy,onChange:e=>{const checked=e.target.checked;setSkillEdit(prev=>({...prev,skills:checked?[...prev.skills,c[0]]:prev.skills.filter(s=>s!==c[0])}));}}),c[1])),btn('ثبت مهارت‌ها',()=>{const edit=skillEdit;adminWrite(()=>runtime.setExpertSkills(edit.id,edit.expected,edit.skills),'مهارت‌های متخصص ثبت شد.',()=>setSkillEdit(null));},'primary',null,{disabled:busy}),btn('انصراف از ویرایش مهارت',()=>setSkillEdit(null),'secondary',null,{disabled:busy})),
-    confirmAdmin&&el('section','panel civil-cloud-form',h('h2',null,'تأیید تغییر'),h('p',{dir:'ltr'},confirmAdmin.target.email),h('p',null,confirmAdmin.kind==='cancel'?'دعوت‌نامه لغو شود؟':confirmAdmin.kind==='enable'?'دسترسی این حساب فعال شود؟':'دسترسی این حساب غیرفعال شود؟'),btn('تأیید تغییر',submitConfirmation,'primary',null,{disabled:busy}),btn('انصراف',()=>setConfirmAdmin(null),'secondary',null,{disabled:busy})));
+    confirmAdmin&&el('section','panel civil-cloud-form',h('h2',null,'تأیید تغییر'),h('p',{dir:'ltr'},confirmAdmin.target.email),h('p',null,confirmAdmin.kind==='send'?'ایمیل دعوت به نشانی نمایش‌داده‌شده ارسال شود؟':confirmAdmin.kind==='cancel'?'دعوت‌نامه لغو شود؟':confirmAdmin.kind==='enable'?'دسترسی این حساب فعال شود؟':'دسترسی این حساب غیرفعال شود؟'),btn('تأیید تغییر',submitConfirmation,'primary',null,{disabled:busy}),btn('انصراف',()=>setConfirmAdmin(null),'secondary',null,{disabled:busy})));
   };
   const set=(key,v)=>setForm(f=>({...f,[key]:v,...(key==='category'?{expert:''}:{})}));
   const open=()=>run(async()=>{const list=await runtime.directory();if(live.current){setExperts(list);setView('directory');}});

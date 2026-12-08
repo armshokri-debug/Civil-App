@@ -10,4 +10,4 @@ const config=readCloudConfig(import.meta.env.VITE_CIVIL_API_URL,import.meta.env.
 const link=parseAccountLink(window.location.href);
 if(window.location.search||window.location.hash)history.replaceState(null,'',cleanAccountUrl(window.location.href));
 const client=createClient(config.url,config.key,{auth:{storageKey:'civil.cloud.session.v1',persistSession:false,autoRefreshToken:true,detectSessionInUrl:false}});
-export const CloudEntry=createCloudPortal(React,client,link);
+export const CloudEntry=createCloudPortal(React,client,link,{inviteSendEnabled:import.meta.env.VITE_CIVIL_INVITE_SEND==='1'});

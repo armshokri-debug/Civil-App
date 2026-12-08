@@ -2,11 +2,11 @@
 import assert from 'node:assert/strict';
 import {build,preview} from 'vite';
 import {chromium} from 'playwright';
-export async function verifyCloudBrowser({url,key,owner,expert,other,admin,ownerPassword,otherPassword,adminPassword,pending,invited,invitedToken,replacement,recoveryLink,verifyAdminChanges,verifyCaseMedia}){
+export async function verifyCloudBrowser({url,key,owner,expert,other,admin,ownerPassword,otherPassword,adminPassword,pending,invited,invitedToken,replacement,recoveryLink,verifyAdminChanges,verifyCaseMedia,inviteHandler}){
  assert.equal(process.env.GITHUB_ACTIONS,'true');
  assert.equal(process.env.CIVIL_LOCAL_ONLY,'1');
  assert.ok(['127.0.0.1','localhost'].includes(new URL(url).hostname));
- process.env.VITE_CIVIL_API_URL=url;process.env.VITE_CIVIL_PUBLIC_KEY=key;
+ process.env.VITE_CIVIL_API_URL=url;process.env.VITE_CIVIL_PUBLIC_KEY=key;process.env.VITE_CIVIL_INVITE_SEND='1';
  let browser,server,p,stage='cloud-production-build';
  const faults=[],apiFailures=[];
  const mark=name=>{stage=name;console.log('CIVIL browser step: '+name);};
@@ -14,7 +14,7 @@ export async function verifyCloudBrowser({url,key,owner,expert,other,admin,owner
   // Exercise the exact compiled cloud bundle, not Vite's lazy dev optimizer.
   await build({mode:'cloud',base:'./',logLevel:'error'});
   mark('cloud-static-preview');
-  server=await preview({mode:'cloud',base:'./',preview:{host:'127.0.0.1',port:4175,strictPort:true}});
+  server=await preview({mode:'cloud',base:'./',plugins:[{name:'civil-ci-invite-handler',configurePreviewServer(s){s.middlewares.use((req,res,next)=>inviteHandler(req,res,next).catch(()=>{if(!res.headersSent)res.writeHead(500);res.end();}));}}],preview:{host:'127.0.0.1',port:4175,strictPort:true}});
 
   browser=await chromium.launch({headless:true});
   const context=await browser.newContext({viewport:{width:390,height:844}});
@@ -261,6 +261,11 @@ export async function verifyCloudBrowser({url,key,owner,expert,other,admin,owner
   await p.getByText('دعوت‌نامه ثبت شد؛ ایمیل ارسال نشده است.',{exact:true}).waitFor();
   const inviteCard=p.locator('[data-invite-id]').filter({hasText:draftEmail});
   await inviteCard.getByText('متخصص · در انتظار پذیرش',{exact:true}).waitFor();
+  mark('administrator-invite-provider-acceptance');
+  await inviteCard.getByRole('button',{name:'ارسال ایمیل دعوت',exact:true}).click();
+  await button('تأیید تغییر').click();
+  await inviteCard.locator('[data-delivery-state=accepted]').waitFor();
+  assert.equal(await inviteCard.getByRole('button',{name:'ارسال ایمیل دعوت',exact:true}).count(),0);
   await inviteCard.getByRole('button',{name:'لغو دعوت‌نامه',exact:true}).click();
   await button('تأیید تغییر').click();
   await inviteCard.getByText('متخصص · لغوشده',{exact:true}).waitFor();
@@ -318,6 +323,6 @@ export async function verifyCloudBrowser({url,key,owner,expert,other,admin,owner
  }finally{
   if(browser)await browser.close();
   if(server)await new Promise((resolve,reject)=>server.httpServer.close(err=>err?reject(err):resolve()));
-  delete process.env.VITE_CIVIL_API_URL;delete process.env.VITE_CIVIL_PUBLIC_KEY;
+  delete process.env.VITE_CIVIL_API_URL;delete process.env.VITE_CIVIL_PUBLIC_KEY;delete process.env.VITE_CIVIL_INVITE_SEND;
  }
 }

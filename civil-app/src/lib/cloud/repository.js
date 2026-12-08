@@ -113,6 +113,17 @@ export function createCivilRepository(client){
         return Object.freeze({id:userId,email:row.email===null?'':string(row.email),displayName:string(row.displayName),role:row.role,enabled:row.enabled,passwordReady:row.passwordReady,approvalState:expected});
       }));
     },
+    async listInviteDelivery(){
+      const rows=await request(()=>client.rpc('civil_invite_delivery_status'));
+      if(!Array.isArray(rows)||rows.length>=1000)return invalid();
+      const seen=new Set();
+      return Object.freeze(rows.map(row=>{
+        const intentId=id(row.id);
+        if(seen.has(intentId)||!['not_sent','pending','accepted','unknown','rejected'].includes(row.outcome))return invalid();
+        seen.add(intentId);
+        return Object.freeze({id:intentId,outcome:row.outcome});
+      }));
+    },
     async listInvitations(){
       const rows=await request(()=>client.rpc('civil_invite_list'));
       if(!Array.isArray(rows)||rows.length>=1000)return invalid();

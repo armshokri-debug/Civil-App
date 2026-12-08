@@ -162,9 +162,9 @@ export function createCloudWorkspace({gate,repository,media,onChange=()=>{}}){
     };
     try{
       await verify();
-      const [users,invitations,skills]=await Promise.all([repository.listAdminUsers(),repository.listInvitations(),repository.listAdminExpertSkills()]);
+      const [users,invitations,skills,delivery]=await Promise.all([repository.listAdminUsers(),repository.listInvitations(),repository.listAdminExpertSkills(),repository.listInviteDelivery()]);
       await verify();
-      return Object.freeze({users,invitations,skills});
+      return Object.freeze({users,invitations,skills,delivery});
     }catch(error){
       if(valid(g,s)&&['access_denied','session_changed'].includes(error?.code))publish(snapshot('reconcile',null,[],error.code));
       throw new CivilDataError(error?.code||'read_failed');

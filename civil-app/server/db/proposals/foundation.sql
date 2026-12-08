@@ -777,6 +777,60 @@ $$;
 -- from auth.uid(); delivery wrappers require the civil_delivery role and
 -- accept the verified server-side actor explicitly.
 -- ------------------------------------------------------------------
+-- Strict one-attempt claim for the authenticated delivery endpoint. The
+-- legacy reservation RPC remains server-only for existing compatibility tests.
+-- Global lifecycle lock serializes quota checks and administrator changes.
+create index civil_invite_attempts_rate_idx on civil_private.civil_invite_attempts(created_at);
+create index civil_invite_attempts_actor_rate_idx on civil_private.civil_invite_attempts(reserved_by,created_at);
+create function civil_private.invite_claim_once(p_actor uuid,p_intent uuid)
+returns table("id" uuid,"actorId" uuid,"state" text,"email" text,"token" text,"name" text,"operationId" text)
+language plpgsql security definer set search_path='' as $civil_claim$
+declare v_inv civil_private.civil_invitations%rowtype; v_op text;
+begin
+ perform pg_advisory_xact_lock(hashtext('civil.admin.lifecycle'));
+ if not civil_private.is_admin_actor(p_actor) then raise exception 'not authorized' using errcode='42501'; end if;
+ select * into v_inv from civil_private.civil_invitations i where i.id=p_intent for update;
+ if not found or v_inv.state<>'pending' or v_inv.expires_at<=now() then
+  raise exception 'invitation unavailable' using errcode='55000';
+ end if;
+ if exists(select 1 from civil_private.civil_invite_attempts a where a.intent_id=p_intent) then
+  raise exception 'delivery already attempted' using errcode='55000';
+ end if;
+ if (select count(*) from civil_private.civil_invite_attempts a where a.reserved_by=p_actor and a.created_at>now()-interval '1 hour')>=10
+ or (select count(*) from civil_private.civil_invite_attempts a where a.created_at>now()-interval '1 hour')>=50 then
+  raise exception 'delivery quota exceeded' using errcode='54000';
+ end if;
+ v_op:=civil_private.invite_reserve(p_actor,p_intent);
+ return query select v_inv.id,p_actor,v_inv.state,v_inv.email,v_inv.token::text,v_inv.display_name,v_op;
+end
+$civil_claim$;
+create function civil_private.invite_delivery_status(p_actor uuid)
+returns table("id" uuid,"outcome" text)
+language plpgsql stable security definer set search_path='' as $civil_claim$
+begin
+ if p_actor is distinct from (select auth.uid()) or not civil_private.is_admin_actor(p_actor) then
+  raise exception 'not authorized' using errcode='42501';
+ end if;
+ return query select i.id,coalesce(a.outcome,'not_sent')
+ from civil_private.civil_invitations i
+ left join lateral(select x.outcome from civil_private.civil_invite_attempts x where x.intent_id=i.id order by x.created_at desc,x.operation_id desc limit 1) a on true
+ order by i.id;
+end
+$civil_claim$;
+create function public.civil_invite_claim_once(p_actor uuid,p_intent uuid)
+returns table("id" uuid,"actorId" uuid,"state" text,"email" text,"token" text,"name" text,"operationId" text)
+language sql security invoker set search_path='' as $civil_claim$
+ select * from civil_private.invite_claim_once(p_actor,p_intent)
+$civil_claim$;
+create function public.civil_invite_delivery_status()
+returns table("id" uuid,"outcome" text)
+language sql stable security invoker set search_path='' as $civil_claim$
+ select * from civil_private.invite_delivery_status((select auth.uid()))
+$civil_claim$;
+revoke all on function civil_private.invite_claim_once(uuid,uuid),public.civil_invite_claim_once(uuid,uuid),civil_private.invite_delivery_status(uuid),public.civil_invite_delivery_status() from public,anon,authenticated,civil_delivery;
+grant execute on function civil_private.invite_claim_once(uuid,uuid),public.civil_invite_claim_once(uuid,uuid) to civil_delivery;
+grant execute on function civil_private.invite_delivery_status(uuid),public.civil_invite_delivery_status() to authenticated;
+
 create function public.civil_activate(p_token uuid default null,p_name text default null)
 returns text language sql security invoker set search_path = '' as $$
  select civil_private.activate((select auth.uid()),p_token,p_name)

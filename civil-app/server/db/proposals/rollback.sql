@@ -46,6 +46,8 @@ end
 $rb_storage$;
 
 -- Public RPC surface
+drop function if exists public.civil_invite_claim_once(uuid,uuid);
+drop function if exists public.civil_invite_delivery_status();
 drop function if exists public.civil_invite_record(uuid,text,text);
 drop function if exists public.civil_invite_reserve(uuid,uuid);
 drop function if exists public.civil_invite_resolve(uuid,uuid);
@@ -65,6 +67,8 @@ drop table if exists public.civil_direct_messages;
 drop table if exists public.civil_case_messages;
 
 -- Private functions
+drop function if exists civil_private.invite_claim_once(uuid,uuid);
+drop function if exists civil_private.invite_delivery_status(uuid);
 drop function if exists civil_private.invite_record(uuid,text,text);
 drop function if exists civil_private.invite_reserve(uuid,uuid);
 drop function if exists civil_private.invite_resolve(uuid,uuid);

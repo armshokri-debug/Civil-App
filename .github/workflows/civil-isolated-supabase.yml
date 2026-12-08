@@ -5,6 +5,8 @@ on:
     paths:
       - '.github/workflows/civil-isolated-supabase.yml'
       - 'civil-app/server/db/**'
+      - 'civil-app/server/core/**'
+      - 'civil-app/server/invite-server.mjs'
       - 'civil-app/tests/supabase-baseline.mjs'
       - 'civil-app/src/lib/cloud/**'
       - 'civil-app/src/lib/auth/**'
