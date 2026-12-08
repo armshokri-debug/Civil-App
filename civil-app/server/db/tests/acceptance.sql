@@ -181,9 +181,12 @@ do $invbrowser$ begin
  exception when insufficient_privilege then null; end;
 end $invbrowser$;
 set role authenticated;
+-- A browser identity is not a member of the delivery role. (SET ROLE itself is
+-- not a meaningful denial probe here because the fixture connects as the
+-- postgres superuser; membership and EXECUTE are the real privileges.)
 do $invrole$ begin
- begin execute 'set role civil_delivery'; raise exception 'delivery role assumed by browser';
- exception when insufficient_privilege then null; end;
+ if pg_has_role('authenticated','civil_delivery','MEMBER') then raise exception 'authenticated is a delivery member'; end if;
+ if pg_has_role('anon','civil_delivery','MEMBER') then raise exception 'anon is a delivery member'; end if;
 end $invrole$;
 reset role;
 -- Server-only delivery boundary

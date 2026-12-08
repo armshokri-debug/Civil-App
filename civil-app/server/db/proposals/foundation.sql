@@ -448,6 +448,11 @@ declare
  v_role text; v_name text;
 begin
  if p_actor is null then raise exception 'not authorized' using errcode='42501'; end if;
+ -- Browser-callable definer functions refuse any actor other than the JWT
+ -- subject, so the private schema cannot be used to impersonate a caller.
+ if p_actor is distinct from (select auth.uid()) then
+  raise exception 'not authorized' using errcode='42501';
+ end if;
  perform pg_advisory_xact_lock(hashtext('civil.activate:'||p_actor::text));
  select u.email,u.encrypted_password,u.email_confirmed_at into v_email,v_pw,v_confirmed
   from auth.users u where u.id=p_actor;
@@ -511,6 +516,7 @@ begin
  -- The advisory lock comes first: authorization is re-evaluated inside the
  -- serialized section so a concurrent demotion cannot authorize a stale call.
  perform pg_advisory_xact_lock(hashtext('civil.admin.lifecycle'));
+ if p_actor is distinct from (select auth.uid()) then raise exception 'not authorized' using errcode='42501'; end if;
  if not civil_private.is_admin_actor(p_actor) then raise exception 'not authorized' using errcode='42501'; end if;
  if p_user is null then raise exception 'invalid user' using errcode='22023'; end if;
  if p_user=p_actor then raise exception 'cannot modify own account' using errcode='55000'; end if;
@@ -542,6 +548,7 @@ create function civil_private.admin_users(p_actor uuid)
 returns table("id" uuid,"email" text,"role" text,"enabled" boolean,"passwordReady" boolean,"displayName" text,"approvalState" text)
 language plpgsql stable security definer set search_path = '' as $$
 begin
+ if p_actor is distinct from (select auth.uid()) then raise exception 'not authorized' using errcode='42501'; end if;
  if not civil_private.is_admin_actor(p_actor) then raise exception 'not authorized' using errcode='42501'; end if;
  return query
   select p.id,u.email,p.role,p.enabled,p.password_ready,p.display_name,
@@ -560,6 +567,7 @@ create function civil_private.expert_directory(p_actor uuid)
 returns table("id" uuid,"displayName" text,"skills" text[])
 language plpgsql stable security definer set search_path = '' as $$
 begin
+ if p_actor is distinct from (select auth.uid()) then raise exception 'not authorized' using errcode='42501'; end if;
  if not exists (select 1 from public.civil_profiles p
    where p.id=p_actor and p.enabled and p.password_ready) then
   raise exception 'not authorized' using errcode='42501';
@@ -581,6 +589,7 @@ create function civil_private.invite_create(p_actor uuid,p_email text,p_role tex
 returns uuid language plpgsql security definer set search_path = '' as $$
 declare v_email text:=lower(btrim(coalesce(p_email,''))); v_id uuid;
 begin
+ if p_actor is distinct from (select auth.uid()) then raise exception 'not authorized' using errcode='42501'; end if;
  if not civil_private.is_admin_actor(p_actor) then raise exception 'not authorized' using errcode='42501'; end if;
  if v_email !~ '^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$' or char_length(v_email)>254 then
   raise exception 'invalid email' using errcode='22023';
@@ -606,6 +615,7 @@ create function civil_private.invite_list(p_actor uuid)
 returns table("id" uuid,"email" text,"role" text,"name" text,"state" text,"createdAt" timestamptz,"expiresAt" timestamptz)
 language plpgsql stable security definer set search_path = '' as $$
 begin
+ if p_actor is distinct from (select auth.uid()) then raise exception 'not authorized' using errcode='42501'; end if;
  if not civil_private.is_admin_actor(p_actor) then raise exception 'not authorized' using errcode='42501'; end if;
  return query
   select i.id,i.email,i.role,i.display_name,i.state,i.created_at,i.expires_at
@@ -617,6 +627,7 @@ $$;
 create function civil_private.invite_cancel(p_actor uuid,p_intent uuid)
 returns void language plpgsql security definer set search_path = '' as $$
 begin
+ if p_actor is distinct from (select auth.uid()) then raise exception 'not authorized' using errcode='42501'; end if;
  if not civil_private.is_admin_actor(p_actor) then raise exception 'not authorized' using errcode='42501'; end if;
  update civil_private.civil_invitations set state='expired',updated_at=now()
   where id=p_intent and state='pending' and expires_at<=now();
