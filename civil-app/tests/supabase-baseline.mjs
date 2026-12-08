@@ -104,6 +104,10 @@ async function main(){
  phase='realtime-subscribe';
  const events={owner:[],other:[]};
  const system={owner:[],other:[]};
+ const probes={owner:[],other:[]};
+ // Independent transport control with the same JWT and a minimal own-row RLS
+ // policy. No anonymous grants and no change to application authorization.
+ sql("create table public.civil_realtime_probe(id uuid primary key,owner_id uuid not null); revoke all on public.civil_realtime_probe from public,anon,authenticated; grant select on public.civil_realtime_probe to authenticated; alter table public.civil_realtime_probe enable row level security; create policy own_probe on public.civil_realtime_probe for select to authenticated using (owner_id=(select auth.uid())); alter publication supabase_realtime add table public.civil_realtime_probe;");
  assert.equal(sql("select count(*) from pg_publication_tables where pubname='supabase_realtime' and schemaname='public' and tablename in ('civil_cases','civil_case_messages','civil_direct_messages')"),'3');
  async function subscribe(u,name){
   const session=(await check(u.c.auth.getSession())).session;
@@ -111,6 +115,7 @@ async function main(){
   await u.c.realtime.setAuth(session.access_token);
   const ch=u.c.channel('civil-test-'+name+'-'+randomUUID());
   ch.on('postgres_changes',{event:'INSERT',schema:'public',table:'civil_cases'},p=>events[name].push(p.new.id));
+  ch.on('postgres_changes',{event:'INSERT',schema:'public',table:'civil_realtime_probe'},p=>probes[name].push(p.new.id));
   ch.on('system',{},p=>{system[name].push(String(p?.status||''));});
   await new Promise((resolve,reject)=>{
    const timer=setTimeout(()=>reject(Error('Subscription timeout')),25000);
@@ -173,12 +178,25 @@ async function main(){
  assert.equal((await createCivilRepository(newSession).loadAccess(other.id)).passwordReady,true);
  console.log('PASS CIVIL real local password recovery token and password replacement (no email sent)');
  phase='realtime-event-delivery';
+ // Password recovery can revoke the other user's old session. Reconnect with
+ // the verified new session before the final two-user control writes.
+ await other.c.removeAllChannels();
+ await subscribe({c:newSession,id:other.id},'other');
  const ownerControl=await owner.repo.createCase({...input,title:'Realtime owner control'});
- const otherControl=await other.repo.createCase({...input,title:'Realtime other control'});
- try{await until(()=>events.owner.includes(ownerControl)&&events.other.includes(otherControl),45000);}
- catch(e){console.error('Realtime diagnostic: owner='+events.owner.length+' other='+events.other.length+' system-owner='+system.owner.filter(s=>['ok','error','timeout'].includes(s)).join(',')+' system-other='+system.other.filter(s=>['ok','error','timeout'].includes(s)).join(','));throw e;}
+ const otherControl=await createCivilRepository(newSession).createCase({...input,title:'Realtime other control'});
+ const probeOwner=randomUUID(),probeOther=randomUUID();
+ sql("insert into public.civil_realtime_probe(id,owner_id) values ('"+probeOwner+"','"+owner.id+"'),('"+probeOther+"','"+other.id+"')");
+ try{await until(()=>events.owner.includes(ownerControl)&&events.other.includes(otherControl)&&probes.owner.includes(probeOwner)&&probes.other.includes(probeOther),45000);}
+ catch(e){
+  console.error('Realtime diagnostic: case-owner='+events.owner.length+' case-other='+events.other.length+' control-owner='+probes.owner.length+' control-other='+probes.other.length+' system-owner='+system.owner.filter(s=>['ok','error','timeout'].includes(s)).join(',')+' system-other='+system.other.filter(s=>['ok','error','timeout'].includes(s)).join(','));
+  // Read only replication metadata, never JWTs, payloads, connection strings or logs.
+  try{console.error('Realtime replication status: '+sql("select coalesce(jsonb_agg(jsonb_build_object('plugin',plugin,'active',active,'pending_bytes',pg_wal_lsn_diff(pg_current_wal_lsn(),confirmed_flush_lsn)))::text,'[]') from pg_replication_slots where slot_type='logical' and database=current_database()"));}catch{}
+  try{console.error('Realtime subscription counts: '+sql("select coalesce(jsonb_agg(to_jsonb(t))::text,'[]') from (select entity::text,count(*) from realtime.subscription group by entity) t"));}catch{}
+  throw e;
+ }
  await sleep(2500);
  assert.ok(!events.other.includes(caseId)&&!events.owner.includes(controlId)&&!events.other.includes(ownerControl)&&!events.owner.includes(otherControl),'Cross-account realtime event');
+ assert.ok(!probes.other.includes(probeOwner)&&!probes.owner.includes(probeOther),'Cross-account control event');
  console.log('PASS CIVIL actual Realtime event delivery and cross-account isolation');
  phase='complete';
  console.log('PASS CIVIL isolated Supabase baseline acceptance; production HOLD remains');

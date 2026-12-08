@@ -37,8 +37,10 @@ do $rb_storage$ begin
   drop policy if exists civil_media_insert on storage.objects;
   if to_regclass('public.fixture_marker') is not null then
    execute 'delete from storage.objects where bucket_id=''civil-media''';
+   delete from storage.buckets where id='civil-media';
+  elsif exists(select 1 from storage.buckets where id='civil-media') then
+   raise exception 'Remove CIVIL bucket through Storage API before rollback' using errcode='55000';
   end if;
-  delete from storage.buckets where id='civil-media';
  end if;
 end
 $rb_storage$;

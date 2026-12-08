@@ -150,6 +150,8 @@ async function main(){
  phase='rollback-safety';
  await check(admin.storage.from('civil-media').remove(['avatar/'+owner.id+'/me.png']));
  assert.equal(sql("select count(*) from storage.objects where bucket_id='civil-media'"),'0');
+ await check(admin.storage.deleteBucket('civil-media'));
+ assert.equal(sql("select count(*) from storage.buckets where id='civil-media'"),'0');
  execFileSync('psql',[db.href,'-X','-q','-v','ON_ERROR_STOP=1','-v','VERBOSITY=verbose','-f',fileURLToPath(new URL('../proposals/rollback.sql',import.meta.url))],{stdio:['ignore','pipe','pipe'],timeout:60000});
  assert.equal(sql("select (to_regclass('public.civil_profiles') is null and to_regclass('auth.users') is not null and to_regclass('storage.objects') is not null)::text"),'true');
  assert.equal(sql("select ((select count(*) from auth.users)>0)::text"),'true');
