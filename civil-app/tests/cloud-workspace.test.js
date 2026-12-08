@@ -53,6 +53,7 @@ test('workspace serializes writes and reconciles stale revisions without retry',
  const w=createCloudWorkspace({gate:gate(),repository:repo({perform:()=>{count++;return new Promise((_r,reject)=>{release=reject;});}})});
  await w.start('client');
  const pending=w.act(cid,'cancel');
+ while(!release)await Promise.resolve();
  await assert.rejects(w.create({}),{code:'mutation_busy'});
  release(new CivilDataError('stale_revision'));
  await assert.rejects(pending,{code:'stale_revision'});assert.equal(count,1);
@@ -68,6 +69,6 @@ test('confirmed mutation receipt survives failed post-write read without false l
 test('late mutation response cannot publish into a new session',async()=>{
  let release;
  const w=createCloudWorkspace({gate:gate(),repository:repo({perform:()=>new Promise(r=>{release=r;})})});
- await w.start('client');const pending=w.act(cid,'cancel');w.stop();await w.start('client');
+ await w.start('client');const pending=w.act(cid,'cancel');while(!release)await Promise.resolve();w.stop();await w.start('client');
  release(1);await assert.rejects(pending,{code:'session_changed'});assert.equal(w.state.status,'ready');
 });

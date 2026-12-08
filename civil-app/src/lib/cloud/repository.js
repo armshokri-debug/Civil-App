@@ -12,7 +12,7 @@ const invalid=()=>{throw new CivilDataError('contract_invalid');};
 const id=value=>typeof value==='string'&&UUID.test(value)?value:invalid();
 const amount=value=>{
   if(value===null||value==='')return null;
-  if(typeof value==='string'&&!/^\d+$/.test(value))return invalid();
+  if(typeof value!=='number'&&(typeof value!=='string'||!/^\d+$/.test(value)))return invalid();
   const n=Number(value);
   return Number.isSafeInteger(n)&&n>=0&&n<=1e12?n:invalid();
 };

@@ -83,6 +83,13 @@ jobs:
           for file in civil-app/server/db/tests/auth-fixture.sql civil-app/server/db/proposals/foundation.sql civil-app/server/db/tests/acceptance.sql; do
             docker exec -i "$DB_CONTAINER" psql -X -U postgres -d civil_fixture -v ON_ERROR_STOP=1 < "$file"
           done
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Rehearse encrypted backup and isolated PostgreSQL restoration
+        env:
+          DB_CONTAINER: ${{ job.services.postgres.id }}
+        run: node civil-app/scripts/core/ci-restore-rehearsal.cjs
   deploy:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     needs: [build, database]

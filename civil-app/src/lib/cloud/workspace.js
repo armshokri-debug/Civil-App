@@ -4,36 +4,41 @@
 import {CivilDataError} from './repository.js';
 const snapshot=(status,profile=null,cases=[],issue=null)=>Object.freeze({status,profile,cases:Object.freeze([...cases]),issue});
 export function createCloudWorkspace({gate,repository,onChange=()=>{}}){
-  let generation=0,active=false,busy=false,current=snapshot('signed-out'),sequence=0;
+  let generation=0,active=false,busy=false,current=snapshot('signed-out'),sequence=0,boundIdentity=null,expectedRole;
   const publish=next=>{current=next;onChange(next);return next;};
   const valid=(g,s)=>active&&g===generation&&s===sequence;
   async function load(g,s,role){
     const access=await gate.refresh(role);
     if(!valid(g,s))return current;
     if(access.status!=='ready')return publish(snapshot(access.status));
+    if(boundIdentity!==null&&access.profile.id!==boundIdentity)return publish(snapshot('no-access',null,[],'session_changed'));
+    boundIdentity=access.profile.id;
     try{
       const cases=await repository.listCases();
       if(!valid(g,s))return current;
-      if(gate.state.status!=='ready'||gate.state.profile.id!==access.profile.id)return publish(snapshot('no-access'));
-      return publish(snapshot('ready',access.profile,cases));
+      // Re-verify identity and authorization after the data request, before publication.
+      const verified=await gate.refresh(role);
+      if(!valid(g,s))return current;
+      if(verified.status!=='ready'||verified.profile.id!==access.profile.id||verified.profile.role!==access.profile.role)return publish(snapshot('no-access',null,[],'session_changed'));
+      return publish(snapshot('ready',verified.profile,cases));
     }catch(error){
       if(!valid(g,s))return current;
       return publish(snapshot('no-access',null,[],error?.code||'read_failed'));
     }
   }
   async function start(role){
-    ++generation;++sequence;active=true;busy=false;
+    ++generation;++sequence;active=true;busy=false;boundIdentity=null;expectedRole=role;
     publish(snapshot('loading'));
     return load(generation,sequence,role);
   }
   function stop(){
-    ++generation;++sequence;active=false;busy=false;gate.invalidate();
+    ++generation;++sequence;active=false;busy=false;boundIdentity=null;expectedRole=undefined;gate.invalidate();
     return publish(snapshot('signed-out'));
   }
   async function refresh(){
     if(!active)return current;
     if(busy)throw new CivilDataError('mutation_busy');
-    const role=current.profile?.role;
+    const role=expectedRole??current.profile?.role;
     ++sequence;publish(snapshot('loading'));
     return load(generation,sequence,role);
   }
@@ -44,7 +49,12 @@ export function createCloudWorkspace({gate,repository,onChange=()=>{}}){
     busy=true;
     try{
       let receipt;
-      try{receipt=await operation();}
+      try{
+        const verified=await gate.refresh(profile.role);
+        if(!valid(g,s))throw new CivilDataError('session_changed');
+        if(verified.status!=='ready'||verified.profile.id!==profile.id)throw new CivilDataError('access_denied');
+        receipt=await operation();
+      }
       catch(error){
         if(valid(g,s)){
           const code=error?.code||'write_unknown';

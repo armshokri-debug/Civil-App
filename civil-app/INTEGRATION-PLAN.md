@@ -13,3 +13,6 @@ Use existing civil_profiles(id,role,display_name,enabled,password_ready), civil_
 
 ## Verification scope
 Synthetic SDK fixtures exercise mapping and session races, not real HTTP/Auth. The database proposal remains DeepSeek-owned. No production operations, no data movement, no live email. Supabase JavaScript getUser/rpc/select references reviewed; changelog markdown inaccessible. No new SDK version or dependencies.
+
+## Second integration checkpoint
+PR 2 initial package passed CI 48039723268 (53 Node tests, 16 browser configurations, PostgreSQL fixture acceptance). Add explicit SDK runtime composition and auth-event invalidation; bind workspace to a verified identity and recheck before/after reads and before writes. SDK event metadata never authorizes access. Extend the database CI job with a real pg_dump -> encrypted CIVIL bundle -> verify/decrypt -> pg_restore into a new disposable database; compare six datasets, ACLs/RLS/policies/functions and cross-client denial. Storage component remains a synthetic file, not a real Storage API export. No changes inside DeepSeek-owned directories. No live UI mount; real backend contract still pending. Five additional runtime/race tests. The rehearsal is strictly CI-only and targets fixed disposable database names.
