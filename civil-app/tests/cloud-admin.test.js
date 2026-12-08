@@ -1,3 +1,4 @@
+import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createCivilRepository} from '../src/lib/cloud/repository.js';
@@ -37,4 +38,16 @@ test('skill adapter canonicalizes sets, refuses duplicates and validates committ
  await assert.rejects(repo.setExpertSkills(target,[],['electric','electric']),{code:'invalid_request'});
  assert.equal(calls,1);
  await assert.rejects(repo.setExpertSkills(target,[],['electric']),{code:'write_unknown'});
+});
+
+test('SQL function bodies preserve complete paired dollar-quote delimiters',()=>{
+ const sql=readFileSync(new URL('../server/db/proposals/foundation.sql',import.meta.url),'utf8');
+ assert.doesNotMatch(sql,/ as \$$|^\$;$/m);
+ const tags=sql.match(/^.*\bas (\$(?:[A-Za-z_][A-Za-z_0-9]*)?\$)\s*$/gmi)||[];
+ assert.ok(tags.length>20);
+ for(const tag of new Set(tags.map(s=>s.match(/(\$(?:[A-Za-z_][A-Za-z_0-9]*)?\$)\s*$/)[1]))){
+  const openings=tags.filter(s=>s.trimEnd().endsWith(tag)).length;
+  const closings=sql.split('\n').filter(l=>l.trim()===tag+';').length;
+  assert.equal(closings,openings,'Unpaired SQL body delimiter '+tag);
+ }
 });

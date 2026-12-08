@@ -568,7 +568,7 @@ $$;
 -- compare-and-swap expected set. Existing case assignments are not rewritten.
 create function civil_private.admin_expert_skills(p_actor uuid)
 returns table("id" uuid,"skills" text[])
-language plpgsql stable security definer set search_path='' as $
+language plpgsql stable security definer set search_path='' as $civil_skills$
 begin
  if p_actor is distinct from (select auth.uid()) or not civil_private.is_admin_actor(p_actor) then
   raise exception 'not authorized' using errcode='42501';
@@ -578,9 +578,9 @@ begin
  where p.role='expert' and p.password_ready
  group by p.id order by p.id;
 end
-$;
+$civil_skills$;
 create function civil_private.set_expert_skills(p_actor uuid,p_expert uuid,p_expected text[],p_skills text[])
-returns text[] language plpgsql security definer set search_path='' as $
+returns text[] language plpgsql security definer set search_path='' as $civil_skills$
 declare v_target public.civil_profiles%rowtype; v_current text[]; v_next text[];
 begin
  perform pg_advisory_xact_lock(hashtext('civil.admin.lifecycle'));
@@ -609,7 +609,7 @@ begin
  select p_expert,category from unnest(v_next) as x(category) on conflict do nothing;
  return v_next;
 end
-$;
+$civil_skills$;
 
 -- Minimal specialist directory for active users: no email, no disabled or
 -- unverified accounts. Needed because case creation accepts a chosen expert.
@@ -792,13 +792,13 @@ language sql stable security invoker set search_path = '' as $$
 $$;
 create function public.civil_admin_expert_skills()
 returns table("id" uuid,"skills" text[])
-language sql stable security invoker set search_path='' as $
+language sql stable security invoker set search_path='' as $civil_skills$
  select * from civil_private.admin_expert_skills((select auth.uid()))
-$;
+$civil_skills$;
 create function public.civil_admin_set_expert_skills(p_expert uuid,p_expected text[],p_skills text[])
-returns text[] language sql security invoker set search_path='' as $
+returns text[] language sql security invoker set search_path='' as $civil_skills$
  select civil_private.set_expert_skills((select auth.uid()),p_expert,p_expected,p_skills)
-$;
+$civil_skills$;
 revoke all on function civil_private.admin_expert_skills(uuid),civil_private.set_expert_skills(uuid,uuid,text[],text[]),public.civil_admin_expert_skills(),public.civil_admin_set_expert_skills(uuid,text[],text[]) from public,anon,authenticated,civil_delivery;
 grant execute on function civil_private.admin_expert_skills(uuid),civil_private.set_expert_skills(uuid,uuid,text[],text[]),public.civil_admin_expert_skills(),public.civil_admin_set_expert_skills(uuid,text[],text[]) to authenticated;
 create function public.civil_expert_directory()
