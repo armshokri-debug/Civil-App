@@ -2,6 +2,7 @@
 // Generation guards prevent late requests from a prior identity from publishing.
 // Mutations are serialized per session, never retried automatically.
 import {CivilDataError} from './repository.js';
+import {canPresentCase,caseActions} from '../case-permissions.js';
 const snapshot=(status,profile=null,cases=[],issue=null)=>Object.freeze({status,profile,cases:Object.freeze([...cases]),issue});
 export function createCloudWorkspace({gate,repository,onChange=()=>{}}){
   let generation=0,active=false,busy=false,current=snapshot('signed-out'),sequence=0,boundIdentity=null,expectedRole;
@@ -71,8 +72,36 @@ export function createCloudWorkspace({gate,repository,onChange=()=>{}}){
       return {receipt,state};
     }finally{if(g===generation)busy=false;}
   }
+  async function detail(caseId){
+    if(busy)throw new CivilDataError('mutation_busy');
+    if(!active||current.status!=='ready'||!current.cases.some(c=>c.id===caseId))throw new CivilDataError('access_denied');
+    const g=generation,s=++sequence,profile=current.profile;
+    busy=true;
+    const check=async()=>{
+      const verified=await gate.refresh(profile.role);
+      if(!valid(g,s))throw new CivilDataError('session_changed');
+      if(verified.status!=='ready'||verified.profile.id!==profile.id)throw new CivilDataError('access_denied');
+    };
+    try{
+      await check();
+      const before=await repository.getCase(caseId);
+      if(!before)throw new CivilDataError('access_denied');
+      const [events,team]=await Promise.all([repository.listEvents(caseId),repository.listMembers(caseId)]);
+      if(!valid(g,s))throw new CivilDataError('session_changed');
+      const after=await repository.getCase(caseId);
+      if(!after)throw new CivilDataError('access_denied');
+      if(before.revision!==after.revision||events.length!==after.revision+1||events.some((e,i)=>e.caseId!==caseId||e.revision!==i))throw new CivilDataError('stale_revision');
+      await check();
+      const item=Object.freeze({...after,team:Object.freeze([...team]),events:Object.freeze(events.map(e=>Object.freeze({...e})))});
+      if(!canPresentCase(profile,item))throw new CivilDataError('access_denied');
+      return Object.freeze({case:item,actions:Object.freeze(caseActions(profile,item))});
+    }catch(error){
+      if(valid(g,s)&&['access_denied','session_changed','stale_revision'].includes(error?.code))publish(snapshot('reconcile',null,[],error.code));
+      throw new CivilDataError(error?.code||'read_failed');
+    }finally{if(g===generation)busy=false;}
+  }
   return Object.freeze({
-    get state(){return current;},start,stop,refresh,
+    get state(){return current;},start,stop,refresh,detail,
     create(input){return write(()=>repository.createCase(input));},
     act(caseId,action,input){
       const target=current.cases.find(c=>c.id===caseId);

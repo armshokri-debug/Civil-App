@@ -77,7 +77,29 @@ export function createCivilRepository(client){
       return {id:data.id,role:data.role,displayName:string(data.display_name),enabled:data.enabled,passwordReady:data.password_ready};
     },
     listCases(){return list(client,'civil_cases',fields,'id',mapCase);},
-    listEvents(caseId){return list(client,'civil_case_events','case_id,revision,actor_id,actor_role,action,note,created_at','revision',mapEvent,['case_id',id(caseId)]);},
+    async getCase(caseId){
+      const expected=id(caseId);
+      const row=await request(()=>client.from('civil_cases').select(fields).eq('id',expected).maybeSingle());
+      if(row===null)return null;
+      const mapped=mapCase(row);
+      if(mapped.id!==expected)return invalid();
+      return mapped;
+    },
+    listMembers(caseId){
+      const expected=id(caseId);
+      return list(client,'civil_case_members','case_id,expert_id','expert_id',row=>{
+        if(id(row.case_id)!==expected)return invalid();
+        return id(row.expert_id);
+      },['case_id',expected]);
+    },
+    listEvents(caseId){
+      const expected=id(caseId);
+      return list(client,'civil_case_events','case_id,revision,actor_id,actor_role,action,note,created_at','revision',row=>{
+        const event=mapEvent(row);
+        if(event.caseId!==expected)return invalid();
+        return event;
+      },['case_id',expected]);
+    },
     async createCase(input){
       if(!['project','service'].includes(input.kind)||!CATEGORIES.has(input.category))return invalid();
       const p={p_kind:input.kind,p_category:input.category,p_title:string(input.title),p_description:string(input.description),p_address:string(input.address),p_date:date(input.date),p_budget:amount(input.budget??null),p_expert:input.expert?id(input.expert):null};

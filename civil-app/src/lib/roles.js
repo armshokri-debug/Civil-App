@@ -2,37 +2,20 @@ import {demoExperts,seedWorkspace} from '../data/demo.js';
 import {categories} from '../data/catalog.js';
 import {states,nextStatus,statusForStage,text,requestCategory,validBudget} from './cases.js';
 import {messageBody,groupThreads,appendDirect} from './messages.js';
+import {canPresentCase,caseActions} from './case-permissions.js';
 export {states,stageForStatus} from './cases.js';
 export const roles={client:'مشتری',expert:'متخصص',admin:'مدیر سیویل'};
 export const clients=Array.from({length:10},(_,i)=>({id:'c'+String(i+1).padStart(2,'0'),name:'کارفرمای نمونه '+String(i+1).padStart(2,'0')}));
 export const people={client:clients,expert:demoExperts,admin:[{id:'owner-demo',name:'مدیر آزمایشی سیویل'}]};
 
 export const validActor=a=>!!(a&&Object.hasOwn(people,a.role)&&people[a.role].some(p=>p.id===a.id));
-export const canRead=(a,o)=>validActor(a)&&!!o&&(a.role==='admin'||(a.role==='client'&&o.clientId===a.id)||(a.role==='expert'&&(o.expert===a.id||(o.team||[]).includes(a.id))));
+export const canRead=(a,o)=>validActor(a)&&canPresentCase(a,o);
 export const visibleOrders=(a,data)=>data.orders.filter(o=>canRead(a,o));
 export function initialPortal(){
  const source=seedWorkspace({});
  return {orders:source.orders.map(o=>({...o,clientId:o.clientId,status:statusForStage(o.stage,!!o.expert),quote:o.stage>0?Number(o.budget):null,events:[],messages:[],review:source.reviews[o.id]||null})),availability:{}};
 }
-export function allowed(a,o){
- if(!canRead(a,o)||!Object.hasOwn(states,o.status))return [];
- const s=o.status, actions=[];
- if(a.role==='admin'&&['requested','offered','accepted'].includes(s))actions.push('assign');
- if(a.role==='expert'&&o.expert===a.id){
-  if(s==='offered')actions.push('accept','decline');
-  if(s==='accepted')actions.push('quote');
-  if(s==='approved')actions.push('start');
-  if(s==='working')actions.push('report','submit');
- }
- if(a.role==='client'){
-  if(s==='quoted')actions.push('approve','revise');
-  if(s==='submitted')actions.push('confirm','rework');
-  if(s==='done'&&!o.review)actions.push('review');
-  if(['requested','offered','accepted','quoted'].includes(s))actions.push('cancel');
- }
- if(!['done','cancelled'].includes(s))actions.push('message');
- return actions;
-}
+export const allowed=(a,o)=>validActor(a)?caseActions(a,o):[];
 const stamp=(a,action,note,now)=>({actor:a.id,role:a.role,action,note,at:now});
 export function createCase(data,a,input,now=new Date().toISOString(),id='CASE-'+crypto.randomUUID()){
  if(!validActor(a)||a.role!=='client')throw Error('فقط مشتری می‌تواند درخواست ثبت کند.');

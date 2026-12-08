@@ -33,6 +33,7 @@ export function createCivilCloudRuntime({client,markers,onChange}){
     start(role){live();selectedRole=role;return workspace.start(role);},
     refresh(){live();return workspace.refresh();},
     beginFlow(kind){live();++epoch;workspace.stop();return gate.beginFlow(kind);},
+    detail(id){live();return workspace.detail(id);},
     create(input){live();return workspace.create(input);},
     act(id,action,input){live();return workspace.act(id,action,input);},
     async signOut(){
