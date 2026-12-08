@@ -255,6 +255,18 @@ async function main(){
   assert.equal(rows.find(i=>i.email===draftEmail).state,'cancelled');
   assert.equal(rows.find(i=>i.email===invitedEmail).state,'accepted');
   assert.ok(rows.every(i=>!Object.hasOwn(i,'token')));
+  assert.deepEqual((await manager.repo.listAdminExpertSkills()).find(s=>s.id===invited.id).skills,['electric']);
+  assert.deepEqual((await owner.repo.listExperts()).find(s=>s.id===invited.id).skills,['electric']);
+  await denied(owner.c.rpc('civil_admin_expert_skills'));
+  await denied(owner.c.rpc('civil_admin_set_expert_skills',{p_expert:invited.id,p_expected:['electric'],p_skills:['plumbing']}));
+  await assert.rejects(manager.repo.setExpertSkills(invited.id,[],['plumbing']),{code:'stale_revision'});
+  await assert.rejects(manager.repo.setExpertSkills(invited.id,['electric'],['bad']),{code:'invalid_request'});
+  await denied(manager.c.rpc('civil_admin_set_expert_skills',{p_expert:invited.id,p_expected:['electric'],p_skills:['electric','electric']}));
+  // The existing assignment RPC must honor the updated skill set.
+  const eligible=await owner.repo.createCase({...input,title:'Skill eligibility fixture',expert:invited.id});
+  assert.equal((await owner.repo.getCase(eligible)).expert,invited.id);
+  await assert.rejects(owner.repo.createCase({...input,title:'Ineligible fixture',category:'plumbing',expert:invited.id}),{code:'invalid_request'});
+  console.log('PASS CIVIL actual skill compare-and-swap, authorization and category eligibility');
   await denied(owner.c.rpc('civil_admin_users'));
   await denied(owner.c.rpc('civil_invite_list'));
   await denied(owner.c.rpc('civil_admin_profile',{p_user:invited.id,p_enabled:false}));

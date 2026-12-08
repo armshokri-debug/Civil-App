@@ -38,6 +38,7 @@ export function createCivilCloudRuntime({client,markers,onChange}){
     directory(){live();return workspace.directory();},
     inbox(){live();return workspace.inbox();},
     administration(){live();return workspace.administration();},
+    setExpertSkills(id,expected,skills){live();return workspace.setExpertSkills(id,expected,skills);},
     setAccountEnabled(id,enabled){live();return workspace.setAccountEnabled(id,enabled);},
     createInvitation(input){live();return workspace.createInvitation(input);},
     cancelInvitation(id){live();return workspace.cancelInvitation(id);},

@@ -138,9 +138,9 @@ export function createCloudWorkspace({gate,repository,onChange=()=>{}}){
     };
     try{
       await verify();
-      const [users,invitations]=await Promise.all([repository.listAdminUsers(),repository.listInvitations()]);
+      const [users,invitations,skills]=await Promise.all([repository.listAdminUsers(),repository.listInvitations(),repository.listAdminExpertSkills()]);
       await verify();
-      return Object.freeze({users,invitations});
+      return Object.freeze({users,invitations,skills});
     }catch(error){
       if(valid(g,s)&&['access_denied','session_changed'].includes(error?.code))publish(snapshot('reconcile',null,[],error.code));
       throw new CivilDataError(error?.code||'read_failed');
@@ -168,6 +168,10 @@ export function createCloudWorkspace({gate,repository,onChange=()=>{}}){
   }
   return Object.freeze({
     get state(){return current;},start,stop,refresh,detail,directory,inbox,administration,
+    setExpertSkills(expertId,expected,skills){
+      requireAdmin();
+      return write(()=>repository.setExpertSkills(expertId,expected,skills));
+    },
     setAccountEnabled(userId,enabled){
       const actor=requireAdmin();
       if(typeof enabled!=='boolean'||userId===actor.id)throw new CivilDataError('access_denied');

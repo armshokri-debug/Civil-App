@@ -77,6 +77,29 @@ export function createCivilRepository(client){
       if(id(data.id)!==userId||!ROLES.has(data.role)||typeof data.enabled!=='boolean'||typeof data.password_ready!=='boolean')return invalid();
       return {id:data.id,role:data.role,displayName:string(data.display_name),enabled:data.enabled,passwordReady:data.password_ready};
     },
+    async listAdminExpertSkills(){
+      const rows=await request(()=>client.rpc('civil_admin_expert_skills'));
+      if(!Array.isArray(rows)||rows.length>=1000)return invalid();
+      const seen=new Set();
+      return Object.freeze(rows.map(row=>{
+        const expertId=id(row.id);
+        if(seen.has(expertId)||!Array.isArray(row.skills)||row.skills.some(s=>!CATEGORIES.has(s))||new Set(row.skills).size!==row.skills.length)return invalid();
+        seen.add(expertId);
+        return Object.freeze({id:expertId,skills:Object.freeze([...row.skills].sort())});
+      }));
+    },
+    async setExpertSkills(expertId,expected,skills){
+      const canonical=values=>{
+        if(!Array.isArray(values)||values.length>11||values.some(s=>!CATEGORIES.has(s))||new Set(values).size!==values.length)throw new CivilDataError('invalid_request');
+        return [...values].sort();
+      };
+      const next=canonical(skills),previous=canonical(expected);
+      const data=await request(()=>client.rpc('civil_admin_set_expert_skills',{p_expert:id(expertId),p_expected:previous,p_skills:next}),true);
+      return committedResult(()=>{
+        if(JSON.stringify(canonical(data))!==JSON.stringify(next))return invalid();
+        return Object.freeze(next);
+      });
+    },
     async listAdminUsers(){
       const rows=await request(()=>client.rpc('civil_admin_users'));
       if(!Array.isArray(rows)||rows.length>=1000)return invalid();

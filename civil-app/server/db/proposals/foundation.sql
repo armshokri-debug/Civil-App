@@ -563,6 +563,54 @@ begin
 end
 $$;
 
+-- Administrator skill sets are editable only for activated specialist accounts.
+-- Use the same lifecycle lock as admin_profile; replace atomically with a
+-- compare-and-swap expected set. Existing case assignments are not rewritten.
+create function civil_private.admin_expert_skills(p_actor uuid)
+returns table("id" uuid,"skills" text[])
+language plpgsql stable security definer set search_path='' as $
+begin
+ if p_actor is distinct from (select auth.uid()) or not civil_private.is_admin_actor(p_actor) then
+  raise exception 'not authorized' using errcode='42501';
+ end if;
+ return query select p.id,coalesce(array_agg(s.category order by s.category) filter(where s.category is not null),array[]::text[])
+ from public.civil_profiles p left join public.civil_expert_skills s on s.expert_id=p.id
+ where p.role='expert' and p.password_ready
+ group by p.id order by p.id;
+end
+$;
+create function civil_private.set_expert_skills(p_actor uuid,p_expert uuid,p_expected text[],p_skills text[])
+returns text[] language plpgsql security definer set search_path='' as $
+declare v_target public.civil_profiles%rowtype; v_current text[]; v_next text[];
+begin
+ perform pg_advisory_xact_lock(hashtext('civil.admin.lifecycle'));
+ if p_actor is distinct from (select auth.uid()) or not civil_private.is_admin_actor(p_actor) then
+  raise exception 'not authorized' using errcode='42501';
+ end if;
+ select * into v_target from public.civil_profiles where id=p_expert for update;
+ if not found or v_target.role<>'expert' or not v_target.password_ready then
+  raise exception 'invalid specialist' using errcode='22023';
+ end if;
+ if p_expected is null or p_skills is null or cardinality(p_expected)>11 or cardinality(p_skills)>11
+  or coalesce(array_ndims(p_expected),1)<>1 or coalesce(array_ndims(p_skills),1)<>1
+  or exists(select 1 from unnest(p_expected||p_skills) as x(category) where category is null or category not in ('contract','repair','paint','brick','renovate','door','cabinet','electric','plumbing','tile','ac'))
+  or cardinality(p_expected)<>(select count(distinct category) from unnest(p_expected) as x(category))
+  or cardinality(p_skills)<>(select count(distinct category) from unnest(p_skills) as x(category)) then
+  raise exception 'invalid skill set' using errcode='22023';
+ end if;
+ select coalesce(array_agg(s.category order by s.category),array[]::text[]) into v_current
+ from public.civil_expert_skills s where s.expert_id=p_expert;
+ if v_current is distinct from array(select category from unnest(p_expected) as x(category) order by category) then
+  raise exception 'stale skills' using errcode='40001';
+ end if;
+ v_next:=array(select category from unnest(p_skills) as x(category) order by category);
+ delete from public.civil_expert_skills where expert_id=p_expert and not(category=any(v_next));
+ insert into public.civil_expert_skills(expert_id,category)
+ select p_expert,category from unnest(v_next) as x(category) on conflict do nothing;
+ return v_next;
+end
+$;
+
 -- Minimal specialist directory for active users: no email, no disabled or
 -- unverified accounts. Needed because case creation accepts a chosen expert.
 create function civil_private.expert_directory(p_actor uuid)
@@ -742,6 +790,17 @@ returns table("id" uuid,"email" text,"role" text,"enabled" boolean,"passwordRead
 language sql stable security invoker set search_path = '' as $$
  select * from civil_private.admin_users((select auth.uid()))
 $$;
+create function public.civil_admin_expert_skills()
+returns table("id" uuid,"skills" text[])
+language sql stable security invoker set search_path='' as $
+ select * from civil_private.admin_expert_skills((select auth.uid()))
+$;
+create function public.civil_admin_set_expert_skills(p_expert uuid,p_expected text[],p_skills text[])
+returns text[] language sql security invoker set search_path='' as $
+ select civil_private.set_expert_skills((select auth.uid()),p_expert,p_expected,p_skills)
+$;
+revoke all on function civil_private.admin_expert_skills(uuid),civil_private.set_expert_skills(uuid,uuid,text[],text[]),public.civil_admin_expert_skills(),public.civil_admin_set_expert_skills(uuid,text[],text[]) from public,anon,authenticated,civil_delivery;
+grant execute on function civil_private.admin_expert_skills(uuid),civil_private.set_expert_skills(uuid,uuid,text[],text[]),public.civil_admin_expert_skills(),public.civil_admin_set_expert_skills(uuid,text[],text[]) to authenticated;
 create function public.civil_expert_directory()
 returns table("id" uuid,"displayName" text,"skills" text[])
 language sql stable security invoker set search_path = '' as $$

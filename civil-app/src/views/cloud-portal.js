@@ -24,7 +24,8 @@ export function createCloudPortal(React,client,initialLink=null){
  function Workspace({runtime,state,leave}){
   const [view,setView]=React.useState('cases'),[detail,setDetail]=React.useState(null),[experts,setExperts]=React.useState([]),[form,setForm]=React.useState(draft),[action,setAction]=React.useState(''),[note,setNote]=React.useState(''),[amount,setAmount]=React.useState(''),[expert,setExpert]=React.useState(''),[rating,setRating]=React.useState('5'),[message,setMessage]=React.useState(''),[busy,setBusy]=React.useState(false),[notice,setNotice]=React.useState('');
   const [inbox,setInbox]=React.useState({threads:[],experts:[]}),[threadKey,setThreadKey]=React.useState(''),[directText,setDirectText]=React.useState(''),[newExpert,setNewExpert]=React.useState(''),[signal,setSignal]=React.useState(0),[synced,setSynced]=React.useState(0),[liveStatus,setLiveStatus]=React.useState('connecting');
-  const [adminData,setAdminData]=React.useState({users:[],invitations:[]}),[adminQuery,setAdminQuery]=React.useState(''),[inviteDraft,setInviteDraft]=React.useState({email:'',role:'expert',name:''}),[confirmAdmin,setConfirmAdmin]=React.useState(null);
+  const [adminData,setAdminData]=React.useState({users:[],invitations:[],skills:[]}),[adminQuery,setAdminQuery]=React.useState(''),[inviteDraft,setInviteDraft]=React.useState({email:'',role:'expert',name:''}),[confirmAdmin,setConfirmAdmin]=React.useState(null);
+  const [skillEdit,setSkillEdit]=React.useState(null);
   const live=React.useRef(true),lock=React.useRef(false);
   React.useEffect(()=>{live.current=true;return()=>{live.current=false;};},[]);
   const run=async fn=>{
@@ -91,7 +92,7 @@ export function createCloudPortal(React,client,initialLink=null){
    selectedThread&&el('section','panel civil-cloud-conversation',h('h2',null,nameFor(selectedThread)),el('div','chat-area',...selectedThread.messages.map(m=>h('article',{key:m.id,className:'bubble '+(m.senderId===profile.id?'mine':'')},el('small','muted',m.senderId===profile.id?'شما':'طرف گفت‌وگو'),el('p','',m.body),el('small','muted',new Date(m.at).toLocaleString('fa-IR'))))),canSendDirect(profile,selectedThread)&&h('form',{className:'civil-cloud-form',onSubmit:sendDirect},field('پیام خصوصی',{value:directText,onChange:e=>setDirectText(e.target.value),required:true,maxLength:1000,rows:3,disabled:busy},'textarea'),h('button',{type:'submit',className:'primary',disabled:busy||!directText.trim()},'ارسال پیام خصوصی'))));
   const openAdministration=()=>run(async()=>{
    const data=await runtime.administration();
-   if(live.current){setAdminData(data);setConfirmAdmin(null);setView('administration');}
+   if(live.current){setAdminData(data);setConfirmAdmin(null);setSkillEdit(null);setView('administration');}
   });
   const adminWrite=(fn,text,after)=>run(async()=>{
    const result=await fn();
@@ -105,7 +106,8 @@ export function createCloudPortal(React,client,initialLink=null){
   const adminView=()=>{
    const q=adminQuery.trim().toLowerCase(),users=adminData.users.filter(u=>!q||[u.email,u.displayName,roles[u.role]].some(v=>v.toLowerCase().includes(q)));
    const draftField=(title,key,props={})=>field(title,{value:inviteDraft[key],onChange:e=>setInviteDraft(x=>({...x,[key]:e.target.value})),disabled:busy,...props});
-   const confirm=(kind,target)=>{setConfirmAdmin({kind,target});};
+   const confirm=(kind,target)=>{setSkillEdit(null);setConfirmAdmin({kind,target});};
+   const editSkills=u=>{const expected=adminData.skills.find(s=>s.id===u.id)?.skills;if(!expected)return;setConfirmAdmin(null);setSkillEdit({id:u.id,name:u.displayName,expected:[...expected],skills:[...expected]});};
    const submitConfirmation=()=>{
     if(!confirmAdmin)return;
     const {kind,target}=confirmAdmin;
@@ -125,7 +127,8 @@ export function createCloudPortal(React,client,initialLink=null){
     el('div','civil-cloud-case-grid',...adminData.invitations.map(i=>h('article',{key:i.id,className:'panel','data-invite-id':i.id},h('strong',{dir:'ltr'},i.email),el('p','muted',roles[i.role]+' · '+inviteStatus(i)),el('small','muted','اعتبار تا '+new Date(i.expiresAt).toLocaleDateString('fa-IR')),i.state==='pending'&&Date.parse(i.expiresAt)>Date.now()&&btn('لغو دعوت‌نامه',()=>confirm('cancel',i),'secondary',null,{disabled:busy})))),
     !adminData.invitations.length&&el('p','muted','دعوت‌نامه‌ای ثبت نشده است.'),
     el('div','panel civil-cloud-form',h('h2',null,'حساب‌های کاربری'),field('جستجوی کاربران',{value:adminQuery,onChange:e=>setAdminQuery(e.target.value),disabled:busy}),el('small','muted',fa(users.length)+' حساب')),
-    el('div','civil-cloud-case-grid',...users.map(u=>h('article',{key:u.id,className:'panel','data-user-id':u.id},el('strong','',u.displayName),h('p',{dir:'ltr'},u.email),el('small','muted',roles[u.role]+' · '+accountStatus(u)),u.id!==profile.id&&u.role!=='admin'&&u.passwordReady&&btn(u.enabled?'غیرفعال‌سازی حساب':'تأیید و فعال‌سازی',()=>confirm(u.enabled?'disable':'enable',u),'secondary',null,{disabled:busy})))),
+    el('div','civil-cloud-case-grid',...users.map(u=>h('article',{key:u.id,className:'panel','data-user-id':u.id},el('strong','',u.displayName),h('p',{dir:'ltr'},u.email),el('small','muted',roles[u.role]+' · '+accountStatus(u)),u.role==='expert'&&u.passwordReady&&el('div','civil-cloud-form',el('p','muted',(adminData.skills.find(s=>s.id===u.id)?.skills||[]).map(label).join(' · ')||'بدون مهارت ثبت‌شده'),btn('ویرایش مهارت‌ها',()=>editSkills(u),'secondary',null,{disabled:busy||!adminData.skills.some(s=>s.id===u.id)})),u.id!==profile.id&&u.role!=='admin'&&u.passwordReady&&btn(u.enabled?'غیرفعال‌سازی حساب':'تأیید و فعال‌سازی',()=>confirm(u.enabled?'disable':'enable',u),'secondary',null,{disabled:busy})))),
+    skillEdit&&el('section','panel civil-cloud-form',h('h2',null,'مهارت‌های متخصص'),h('p',null,skillEdit.name),h('p',{className:'muted'},'مهارت‌ها صلاحیت تخصیص پروژه‌های بعدی را تعیین می‌کنند. پرونده‌های موجود تغییر نمی‌کنند.'),...categories.filter(c=>requestCategory(c[0],categories)).map(c=>h('label',{key:c[0],className:'field'},h('input',{type:'checkbox','data-skill-key':c[0],checked:skillEdit.skills.includes(c[0]),disabled:busy,onChange:e=>{const checked=e.target.checked;setSkillEdit(prev=>({...prev,skills:checked?[...prev.skills,c[0]]:prev.skills.filter(s=>s!==c[0])}));}}),c[1])),btn('ثبت مهارت‌ها',()=>{const edit=skillEdit;adminWrite(()=>runtime.setExpertSkills(edit.id,edit.expected,edit.skills),'مهارت‌های متخصص ثبت شد.',()=>setSkillEdit(null));},'primary',null,{disabled:busy}),btn('انصراف از ویرایش مهارت',()=>setSkillEdit(null),'secondary',null,{disabled:busy})),
     confirmAdmin&&el('section','panel civil-cloud-form',h('h2',null,'تأیید تغییر'),h('p',{dir:'ltr'},confirmAdmin.target.email),h('p',null,confirmAdmin.kind==='cancel'?'دعوت‌نامه لغو شود؟':confirmAdmin.kind==='enable'?'دسترسی این حساب فعال شود؟':'دسترسی این حساب غیرفعال شود؟'),btn('تأیید تغییر',submitConfirmation,'primary',null,{disabled:busy}),btn('انصراف',()=>setConfirmAdmin(null),'secondary',null,{disabled:busy})));
   };
   const set=(key,v)=>setForm(f=>({...f,[key]:v,...(key==='category'?{expert:''}:{})}));

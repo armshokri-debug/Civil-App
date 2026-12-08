@@ -28,3 +28,13 @@ test('administration coordinator refuses non-admin and own-account changes',asyn
  profile.role='admin';await w.start();
  assert.throws(()=>w.setAccountEnabled(actor,false),{code:'access_denied'});
 });
+
+test('skill adapter canonicalizes sets, refuses duplicates and validates committed results',async()=>{
+ let calls=0,args;
+ const repo=createCivilRepository({from(){throw Error('unused');},rpc:async(name,p)=>{calls++;args=p;return {data:['electric','plumbing']};}});
+ assert.deepEqual(await repo.setExpertSkills(target,[],['plumbing','electric']),['electric','plumbing']);
+ assert.deepEqual(args,{p_expert:target,p_expected:[],p_skills:['electric','plumbing']});
+ await assert.rejects(repo.setExpertSkills(target,[],['electric','electric']),{code:'invalid_request'});
+ assert.equal(calls,1);
+ await assert.rejects(repo.setExpertSkills(target,[],['electric']),{code:'write_unknown'});
+});
