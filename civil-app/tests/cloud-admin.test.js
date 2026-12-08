@@ -1,0 +1,30 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createCivilRepository} from '../src/lib/cloud/repository.js';
+import {createCloudWorkspace} from '../src/lib/cloud/workspace.js';
+const actor='00000000-0000-4000-8000-000000000001',target='00000000-0000-4000-8000-000000000002';
+test('administration adapter uses existing RPCs, rejects malformed rows and never returns invitation tokens',async()=>{
+ let calls=[];
+ const client={from(){throw Error('unused');},rpc:async(name,params)=>{
+  calls.push([name,params]);
+  if(name==='civil_admin_users')return {data:[{id:target,email:'x@example.test',role:'expert',displayName:'Fixture',enabled:false,passwordReady:true,approvalState:'awaiting_approval'}]};
+  if(name==='civil_invite_list')return {data:[{id:target,email:'x@example.test',role:'expert',name:null,state:'pending',createdAt:'2026-01-01T00:00:00Z',expiresAt:'2027-01-01T00:00:00Z',token:'never expose'}]};
+  return {data:null};
+ }};
+ const repo=createCivilRepository(client);
+ assert.equal((await repo.listAdminUsers())[0].approvalState,'awaiting_approval');
+ assert.equal(Object.hasOwn((await repo.listInvitations())[0],'token'),false);
+ await repo.setAccountEnabled(target,true);
+ assert.deepEqual(calls.at(-1),['civil_admin_profile',{p_user:target,p_enabled:true}]);
+});
+test('administration coordinator refuses non-admin and own-account changes',async()=>{
+ const profile={id:actor,role:'client'},state={status:'ready',profile};
+ const gate={state,refresh:async()=>state,invalidate(){}};
+ const repo={listCases:async()=>[],listAdminUsers:async()=>{throw Error('must not read');}};
+ const w=createCloudWorkspace({gate,repository:repo});
+ await w.start();
+ await assert.rejects(w.administration(),{code:'access_denied'});
+ assert.throws(()=>w.setAccountEnabled(target,true),{code:'access_denied'});
+ profile.role='admin';await w.start();
+ assert.throws(()=>w.setAccountEnabled(actor,false),{code:'access_denied'});
+});

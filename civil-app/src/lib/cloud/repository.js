@@ -77,6 +77,45 @@ export function createCivilRepository(client){
       if(id(data.id)!==userId||!ROLES.has(data.role)||typeof data.enabled!=='boolean'||typeof data.password_ready!=='boolean')return invalid();
       return {id:data.id,role:data.role,displayName:string(data.display_name),enabled:data.enabled,passwordReady:data.password_ready};
     },
+    async listAdminUsers(){
+      const rows=await request(()=>client.rpc('civil_admin_users'));
+      if(!Array.isArray(rows)||rows.length>=1000)return invalid();
+      const seen=new Set();
+      return Object.freeze(rows.map(row=>{
+        const userId=id(row.id);
+        if(seen.has(userId)||!ROLES.has(row.role)||typeof row.enabled!=='boolean'||typeof row.passwordReady!=='boolean')return invalid();
+        const expected=!row.passwordReady?'pending_activation':row.enabled?'active':row.role==='expert'?'awaiting_approval':'disabled';
+        if(row.approvalState!==expected)return invalid();
+        seen.add(userId);
+        return Object.freeze({id:userId,email:row.email===null?'':string(row.email),displayName:string(row.displayName),role:row.role,enabled:row.enabled,passwordReady:row.passwordReady,approvalState:expected});
+      }));
+    },
+    async listInvitations(){
+      const rows=await request(()=>client.rpc('civil_invite_list'));
+      if(!Array.isArray(rows)||rows.length>=1000)return invalid();
+      const seen=new Set();
+      return Object.freeze(rows.map(row=>{
+        const intentId=id(row.id);
+        if(seen.has(intentId)||!['client','expert'].includes(row.role)||!['pending','accepted','expired','cancelled'].includes(row.state)||!Number.isFinite(Date.parse(row.createdAt))||!Number.isFinite(Date.parse(row.expiresAt)))return invalid();
+        seen.add(intentId);
+        return Object.freeze({id:intentId,email:string(row.email),name:row.name===null?'':string(row.name),role:row.role,state:row.state,createdAt:row.createdAt,expiresAt:row.expiresAt});
+      }));
+    },
+    async setAccountEnabled(userId,enabled){
+      if(typeof enabled!=='boolean')throw new CivilDataError('invalid_request');
+      await request(()=>client.rpc('civil_admin_profile',{p_user:id(userId),p_enabled:enabled}),true);
+      return true;
+    },
+    async createInvitation({email,role,name}){
+      const address=string(email).trim().toLowerCase(),displayName=string(name??'').trim();
+      if(!/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(address)||address.length>254||displayName.length>120||!['client','expert'].includes(role))throw new CivilDataError('invalid_request');
+      const result=await request(()=>client.rpc('civil_invite_create',{p_email:address,p_role:role,p_name:displayName||null}),true);
+      return committedResult(()=>id(result));
+    },
+    async cancelInvitation(intentId){
+      await request(()=>client.rpc('civil_invite_cancel',{p_intent:id(intentId)}),true);
+      return true;
+    },
     async listExperts(){
       // The current directory RPC is ordered and bounded by the Data API.
       // Refuse the default row ceiling rather than silently hide specialists.

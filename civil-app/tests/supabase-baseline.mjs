@@ -248,9 +248,20 @@ async function main(){
   const link=await check(admin.auth.admin.generateLink({type:'recovery',email:pending.email}));
   return link.properties.hashed_token;
  };
- const approveInvited=async()=>check(manager.c.rpc('civil_admin_profile',{p_user:invited.id,p_enabled:true}));
+ const verifyAdminChanges=async draftEmail=>{
+  const users=await check(manager.c.rpc('civil_admin_users'));
+  assert.equal(users.find(u=>u.id===invited.id).enabled,true);
+  const rows=await check(manager.c.rpc('civil_invite_list'));
+  assert.equal(rows.find(i=>i.email===draftEmail).state,'cancelled');
+  assert.equal(rows.find(i=>i.email===invitedEmail).state,'accepted');
+  assert.ok(rows.every(i=>!Object.hasOwn(i,'token')));
+  await denied(owner.c.rpc('civil_admin_users'));
+  await denied(owner.c.rpc('civil_invite_list'));
+  await denied(owner.c.rpc('civil_admin_profile',{p_user:invited.id,p_enabled:false}));
+  await denied(owner.c.rpc('civil_invite_create',{p_email:draftEmail,p_role:'expert'}));
+ };
  const {verifyCloudBrowser}=await import('./cloud-browser.mjs');
- await verifyCloudBrowser({url:url.origin,key:anon,owner,expert,other,admin:manager,ownerPassword:owner.password,otherPassword:freshPassword,adminPassword:manager.password,pending,invited,invitedToken,replacement,recoveryLink,approveInvited});
+ await verifyCloudBrowser({url:url.origin,key:anon,owner,expert,other,admin:manager,ownerPassword:owner.password,otherPassword:freshPassword,adminPassword:manager.password,pending,invited,invitedToken,replacement,recoveryLink,verifyAdminChanges});
  phase='browser-account-server-verification';
  const finalAccount=client(anon);
  await denied(finalAccount.auth.signInWithPassword({email:pending.email,password:pending.password}));
@@ -258,7 +269,8 @@ async function main(){
  assert.equal((await createCivilRepository(finalAccount).loadAccess(pending.id)).enabled,true);
  const invitedAccount=client(anon);
  await check(invitedAccount.auth.signInWithPassword({email:invited.email,password:invited.password}));
- assert.equal((await createCivilRepository(invitedAccount).loadAccess(invited.id)).role,'expert');
+ const finalInvited=await createCivilRepository(invitedAccount).loadAccess(invited.id);
+ assert.equal(finalInvited.role,'expert');assert.equal(finalInvited.enabled,true);
  console.log('PASS CIVIL independent browser account activation, recovered password and invited role verification');
  phase='complete';
  console.log('PASS CIVIL isolated Supabase baseline acceptance; production HOLD remains');

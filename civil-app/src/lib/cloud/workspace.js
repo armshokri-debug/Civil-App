@@ -123,6 +123,29 @@ export function createCloudWorkspace({gate,repository,onChange=()=>{}}){
       throw new CivilDataError(error?.code||'read_failed');
     }finally{if(g===generation)busy=false;}
   }
+  function requireAdmin(){
+    if(!active||current.status!=='ready'||current.profile?.role!=='admin')throw new CivilDataError('access_denied');
+    return current.profile;
+  }
+  async function administration(){
+    if(busy)throw new CivilDataError('mutation_busy');
+    const profile=requireAdmin(),g=generation,s=++sequence;
+    busy=true;
+    const verify=async()=>{
+      const verified=await gate.refresh('admin');
+      if(!valid(g,s))throw new CivilDataError('session_changed');
+      if(verified.status!=='ready'||verified.profile.id!==profile.id)throw new CivilDataError('access_denied');
+    };
+    try{
+      await verify();
+      const [users,invitations]=await Promise.all([repository.listAdminUsers(),repository.listInvitations()]);
+      await verify();
+      return Object.freeze({users,invitations});
+    }catch(error){
+      if(valid(g,s)&&['access_denied','session_changed'].includes(error?.code))publish(snapshot('reconcile',null,[],error.code));
+      throw new CivilDataError(error?.code||'read_failed');
+    }finally{if(g===generation)busy=false;}
+  }
   async function directory(){
     if(busy)throw new CivilDataError('mutation_busy');
     if(!active||current.status!=='ready')throw new CivilDataError('access_denied');
@@ -144,7 +167,23 @@ export function createCloudWorkspace({gate,repository,onChange=()=>{}}){
     }finally{if(g===generation)busy=false;}
   }
   return Object.freeze({
-    get state(){return current;},start,stop,refresh,detail,directory,inbox,
+    get state(){return current;},start,stop,refresh,detail,directory,inbox,administration,
+    setAccountEnabled(userId,enabled){
+      const actor=requireAdmin();
+      if(typeof enabled!=='boolean'||userId===actor.id)throw new CivilDataError('access_denied');
+      return write(async()=>{
+        const target=(await repository.listAdminUsers()).find(u=>u.id===userId);
+        if(!target||target.role==='admin'||!target.passwordReady)throw new CivilDataError('access_denied');
+        if(target.enabled===enabled)throw new CivilDataError('stale_revision');
+        return repository.setAccountEnabled(userId,enabled);
+      });
+    },
+    createInvitation(input){requireAdmin();return write(()=>repository.createInvitation(input));},
+    cancelInvitation(intentId){requireAdmin();return write(async()=>{
+      const target=(await repository.listInvitations()).find(i=>i.id===intentId);
+      if(!target||target.state!=='pending'||Date.parse(target.expiresAt)<=Date.now())throw new CivilDataError('stale_revision');
+      return repository.cancelInvitation(intentId);
+    });},
     async postDirectMessage(clientId,expertId,body){
       const profile=current.profile;
       if(!active||current.status!=='ready'||!profile||profile.role==='admin')throw new CivilDataError('access_denied');
