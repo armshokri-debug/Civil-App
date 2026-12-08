@@ -319,7 +319,15 @@ async function main(){
   console.log('PASS CIVIL real private browser image bytes, participant access, foreign denial and closed-case/admin path guards');
  };
  const {createLocalMailReader}=await import('./local-mail.mjs');
- const readMailLink=createLocalMailReader(status);
+ const readMailLink=createLocalMailReader(status,{checkAuthState:async(email,kind)=>{
+  assert.match(email,/^civil-mail-[a-f0-9-]{36}@example\.test$/);
+  // Only boolean results; do not fetch or log OTPs, email addresses or hashes.
+  const state=sql("select coalesce((select jsonb_build_object('confirmed',email_confirmed_at is not null,'confirmationIssued',confirmation_sent_at is not null,'recoveryIssued',recovery_sent_at is not null)::text from auth.users where email='"+email+"'),'{}')");
+  const result=JSON.parse(state);
+  if(kind==='verify'&&(result.confirmed!==false||result.confirmationIssued!==true))throw Object.assign(Error('Signup did not issue an unconfirmed account'),{code:'signup_confirmation_not_issued'});
+  if(kind==='reset'&&(result.confirmed!==true||result.recoveryIssued!==true))throw Object.assign(Error('Recovery not issued for confirmed account'),{code:'recovery_not_issued'});
+  console.log('PASS CIVIL provider account state before '+kind+' mail capture');
+ }});
  const mailUser={email:'civil-mail-'+randomUUID()+'@example.test',password:'SyntheticSignup!'+randomBytes(18).toString('hex'),replacement:'SyntheticMailReset!'+randomBytes(18).toString('hex')};
  const verifyMailAccount=async()=>{
   const c=client(anon);

@@ -9,6 +9,8 @@ on:
       - 'civil-app/server/auth/**'
       - 'civil-app/server/invite-server.mjs'
       - 'civil-app/tests/supabase-baseline.mjs'
+      - 'civil-app/tests/local-mail.mjs'
+      - 'civil-app/tests/local-mail.test.js'
       - 'civil-app/src/lib/cloud/**'
       - 'civil-app/src/lib/auth/**'
       - 'civil-app/src/views/cloud-portal.js'
@@ -85,6 +87,7 @@ jobs:
           fi
           supabase status -o json > "$dir/status.json"
           chmod 600 "$dir/status.json"
+          python3 "$GITHUB_WORKSPACE/civil-app/server/auth/verify-local-mail.py" "$dir"
           echo 'PASS: fresh local Supabase started; no linked project'
       - name: Exercise actual CIVIL Auth, JWT, PostgREST, Storage and Realtime
         working-directory: civil-app

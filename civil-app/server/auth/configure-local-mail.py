@@ -30,7 +30,15 @@ def configure(root):
         assert count <= 1
         return text[:m.start(2)]+new+text[m.end(2):]
     text = old
+    # Explicitly enable the current CLI local SMTP catcher and expose its
+    # SMTP port only on this disposable hosted runner for the transport probe.
+    smtp_section = "local_smtp" if "local_smtp" in original else "inbucket"
+    assert smtp_section in original
     for section, key, value in [
+        (smtp_section,"enabled","true"),
+        (smtp_section,"smtp_port","54325"),
+        ("auth","enable_signup","true"),
+        ("auth.email","enable_signup","true"),
         ("auth","site_url",'"http://127.0.0.1:4175/"'),
         ("auth","additional_redirect_urls",'["http://127.0.0.1:4175/"]'),
         ("auth.email","enable_confirmations","true"),
@@ -45,6 +53,8 @@ def configure(root):
         shutil.copyfile(templates / (kind+".html"),target / (kind+".html"))
         text += '\n[auth.email.template.'+kind+']\nsubject = "'+subject+'"\ncontent_path = "./supabase/templates/'+kind+'.html"\n'
     parsed=tomllib.loads(text)
+    assert parsed[smtp_section]["enabled"] is True and parsed[smtp_section]["smtp_port"] == 54325
+    assert parsed["auth"]["enable_signup"] is True and parsed["auth"]["email"]["enable_signup"] is True
     assert parsed["auth"]["email"]["enable_confirmations"] is True
     assert parsed["auth"]["site_url"] == "http://127.0.0.1:4175/"
     assert parsed["auth"]["email"]["template"]["confirmation"]["content_path"].endswith("confirmation.html")
