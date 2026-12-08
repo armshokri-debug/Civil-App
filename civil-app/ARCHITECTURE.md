@@ -36,3 +36,6 @@ The pinned Pure Function recovery and invitation UI gating patterns are adapted 
 
 ## Checkpoint F — email and invitation core
 Portable server-only transport, Persian authentication templates and invitation orchestration reuse the Pure Function patterns without credentials, network calls or application wiring. Durable authorization, reservations, outcome storage, real sender/domain verification and inbox testing remain separate backend acceptance gates.
+
+## Checkpoint G — independent database proposal
+A dedicated PostgreSQL CI gate applies the CIVIL-only schema proposal and tests grants, RLS, role-specific transitions, optimistic revisions and case events with synthetic identities. Deployment now requires both existing UI and database jobs. This is a proposal tested against a disposable database, not a live Supabase migration or a completed backend. See server/db/README.md.

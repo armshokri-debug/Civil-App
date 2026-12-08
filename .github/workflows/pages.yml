@@ -58,9 +58,34 @@ jobs:
         uses: actions/upload-pages-artifact@v3
         with:
           path: civil-app/dist
+  database:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: civil-ci-fixture-only
+          POSTGRES_DB: civil_fixture
+        options: >-
+          --health-cmd "pg_isready -U postgres -d civil_fixture"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate CIVIL database proposal on isolated PostgreSQL
+        env:
+          DB_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -eu
+          test -n "$DB_CONTAINER"
+          for file in civil-app/server/db/tests/auth-fixture.sql civil-app/server/db/proposals/foundation.sql civil-app/server/db/tests/acceptance.sql; do
+            docker exec -i "$DB_CONTAINER" psql -X -U postgres -d civil_fixture -v ON_ERROR_STOP=1 < "$file"
+          done
   deploy:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-    needs: build
+    needs: [build, database]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
