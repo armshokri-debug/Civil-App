@@ -30,13 +30,13 @@ const schema=db=>JSON.parse(query(db,`with rel as (
  where c.relkind in ('r','p') and (n.nspname in ('auth','civil_private','storage') or (n.nspname='public' and left(c.relname,6)='civil_'))
 )
 select jsonb_build_object(
- 'tables',(select jsonb_agg(jsonb_build_array(nspname,relname,relkind,relrowsecurity,relforcerowsecurity,relowner,(select coalesce(jsonb_agg(jsonb_build_array(a.grantor,a.grantee,a.privilege_type,a.is_grantable) order by a.grantor,a.grantee,a.privilege_type,a.is_grantable),'[]') from aclexplode(coalesce(relacl,acldefault('r',relowner))) a)) order by nspname,relname) from rel),
- 'columns',(select jsonb_agg(jsonb_build_array(r.nspname,r.relname,a.attnum,a.attname,format_type(a.atttypid,a.atttypmod),a.attnotnull,a.attidentity,a.attgenerated,pg_get_expr(d.adbin,d.adrelid),(select coalesce(jsonb_agg(jsonb_build_array(g.grantor,g.grantee,g.privilege_type,g.is_grantable) order by g.grantor,g.grantee,g.privilege_type,g.is_grantable),'[]') from aclexplode(coalesce(a.attacl,'{}'::aclitem[])) g)) order by r.nspname,r.relname,a.attnum) from rel r join pg_attribute a on a.attrelid=r.oid and a.attnum>0 and not a.attisdropped left join pg_attrdef d on d.adrelid=a.attrelid and d.adnum=a.attnum),
+ 'tables',(select jsonb_agg(jsonb_build_array(nspname,relname,relkind,relrowsecurity,relforcerowsecurity,relowner,(select coalesce(jsonb_agg(jsonb_build_array(a.grantor,a.grantee,a.privilege_type,a.is_grantable) order by a.grantor,a.grantee,a.privilege_type,a.is_grantable),'[]') from aclexplode(nullif(coalesce(relacl,acldefault('r',relowner)),'{}'::aclitem[])) a)) order by nspname,relname) from rel),
+ 'columns',(select jsonb_agg(jsonb_build_array(r.nspname,r.relname,a.attnum,a.attname,format_type(a.atttypid,a.atttypmod),a.attnotnull,a.attidentity,a.attgenerated,pg_get_expr(d.adbin,d.adrelid),(select coalesce(jsonb_agg(jsonb_build_array(g.grantor,g.grantee,g.privilege_type,g.is_grantable) order by g.grantor,g.grantee,g.privilege_type,g.is_grantable),'[]') from aclexplode(nullif(a.attacl,'{}'::aclitem[])) g)) order by r.nspname,r.relname,a.attnum) from rel r join pg_attribute a on a.attrelid=r.oid and a.attnum>0 and not a.attisdropped left join pg_attrdef d on d.adrelid=a.attrelid and d.adnum=a.attnum),
  'constraints',(select jsonb_agg(jsonb_build_array(r.nspname,r.relname,c.conname,c.convalidated,pg_get_constraintdef(c.oid)) order by r.nspname,r.relname,c.conname) from rel r join pg_constraint c on c.conrelid=r.oid),
  'indexes',(select jsonb_agg(jsonb_build_array(r.nspname,r.relname,i.relname,pg_get_indexdef(i.oid)) order by r.nspname,r.relname,i.relname) from rel r join pg_index x on x.indrelid=r.oid join pg_class i on i.oid=x.indexrelid),
  'policies',(select jsonb_agg(to_jsonb(p) order by schemaname,tablename,policyname) from pg_policies p join rel r on p.schemaname=r.nspname and p.tablename=r.relname),
  'triggers',(select jsonb_agg(jsonb_build_array(r.nspname,r.relname,t.tgname,t.tgenabled,pg_get_triggerdef(t.oid)) order by r.nspname,r.relname,t.tgname) from rel r join pg_trigger t on t.tgrelid=r.oid and not t.tgisinternal),
- 'functions',(select jsonb_agg(jsonb_build_array(n.nspname,p.proname,pg_get_function_identity_arguments(p.oid),p.prosecdef,p.proconfig,p.proowner,(select coalesce(jsonb_agg(jsonb_build_array(a.grantor,a.grantee,a.privilege_type,a.is_grantable) order by a.grantor,a.grantee,a.privilege_type,a.is_grantable),'[]') from aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a),pg_get_functiondef(p.oid)) order by n.nspname,p.proname,pg_get_function_identity_arguments(p.oid)) from pg_proc p join pg_namespace n on n.oid=p.pronamespace where p.prokind in ('f','p') and (n.nspname='civil_private' or (n.nspname='public' and left(p.proname,6)='civil_') or n.nspname='auth')),
+ 'functions',(select jsonb_agg(jsonb_build_array(n.nspname,p.proname,pg_get_function_identity_arguments(p.oid),p.prosecdef,p.proconfig,p.proowner,(select coalesce(jsonb_agg(jsonb_build_array(a.grantor,a.grantee,a.privilege_type,a.is_grantable) order by a.grantor,a.grantee,a.privilege_type,a.is_grantable),'[]') from aclexplode(nullif(coalesce(p.proacl,acldefault('f',p.proowner)),'{}'::aclitem[])) a),pg_get_functiondef(p.oid)) order by n.nspname,p.proname,pg_get_function_identity_arguments(p.oid)) from pg_proc p join pg_namespace n on n.oid=p.pronamespace where p.prokind in ('f','p') and (n.nspname='civil_private' or (n.nspname='public' and left(p.proname,6)='civil_') or n.nspname='auth')),
  'publication',(select jsonb_agg(to_jsonb(p) order by pubname,schemaname,tablename) from pg_publication_tables p join rel r on p.schemaname=r.nspname and p.tablename=r.relname)
 )::text`));
 // Compare semantic ACL entries, including ownership, not incidental ACL array order.
@@ -55,6 +55,16 @@ async function main(){
  const file=n=>path.join(dir,n),passphrase=crypto.randomBytes(48).toString('hex');
  let created=false;
  try{
+  phase='acl-normalization-preflight';
+  const aclCheck=query(source,`select jsonb_build_array(
+    (select count(*) from aclexplode(nullif('{}'::aclitem[],'{}'::aclitem[]))),
+    (select count(*) from aclexplode(nullif(null::aclitem[],'{}'::aclitem[]))),
+    (select count(*) from aclexplode(nullif(acldefault('r',(select oid from pg_roles where rolname=current_user)),'{}'::aclitem[]))),
+    (select count(*) from aclexplode(nullif(acldefault('f',(select oid from pg_roles where rolname=current_user)),'{}'::aclitem[])))
+  )::text`);
+  const [emptyAcl,missingAcl,tableDefault,functionDefault]=JSON.parse(aclCheck);
+  assert.ok(emptyAcl===0&&missingAcl===0&&tableDefault>0&&functionDefault>0,'ACL normalization must preserve default grants and accept empty ACLs');
+  console.log('PASS CIVIL ACL normalization preflight: empty, absent and default grants');
   phase='source-inventory';
   const before=fingerprint(source),beforeSchema=schema(source);
   assert.ok(Object.keys(before).length>=6,'missing foundation relations');
