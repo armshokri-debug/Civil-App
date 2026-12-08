@@ -5,7 +5,8 @@ create role authenticated nologin;
 create schema auth;
 create table auth.users(
  id uuid primary key,
- email text unique,
+ -- Match the provider's real Auth email column type to catch RPC row-type drift.
+ email varchar(255) unique,
  encrypted_password text not null default '',
  email_confirmed_at timestamptz,
  raw_user_meta_data jsonb not null default '{}'::jsonb,

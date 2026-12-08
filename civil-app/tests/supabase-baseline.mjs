@@ -260,6 +260,15 @@ async function main(){
   await denied(owner.c.rpc('civil_admin_profile',{p_user:invited.id,p_enabled:false}));
   await denied(owner.c.rpc('civil_invite_create',{p_email:draftEmail,p_role:'expert'}));
  };
+ phase='admin-rpc-contract-before-browser';
+ const adminRows=await manager.repo.listAdminUsers();
+ const invitationRows=await manager.repo.listInvitations();
+ assert.ok(adminRows.some(u=>u.id===manager.id&&u.role==='admin'&&u.email===manager.email));
+ assert.ok(adminRows.some(u=>u.id===invited.id&&u.email===invitedEmail&&!u.passwordReady));
+ assert.ok(invitationRows.some(i=>i.id===intent&&i.email===invitedEmail&&i.state==='pending'));
+ await denied(owner.c.rpc('civil_admin_users'));
+ console.log('PASS CIVIL actual administrator user/invitation RPC row contract and non-admin denial');
+ phase='real-browser-operational-portal';
  const {verifyCloudBrowser}=await import('./cloud-browser.mjs');
  await verifyCloudBrowser({url:url.origin,key:anon,owner,expert,other,admin:manager,ownerPassword:owner.password,otherPassword:freshPassword,adminPassword:manager.password,pending,invited,invitedToken,replacement,recoveryLink,verifyAdminChanges});
  phase='browser-account-server-verification';

@@ -24,7 +24,10 @@ export async function verifyCloudBrowser({url,key,owner,expert,other,admin,owner
    const u=new URL(r.url());
    if(r.status()>=400&&u.origin===new URL(url).origin){
     const type=u.pathname.startsWith('/auth/')?'auth':u.pathname.startsWith('/rest/')?'data':'other';
-    apiFailures.push(type+':'+r.status());
+    // Only allowlisted operation names and HTTP statuses; never log URLs,
+    // token hashes, response bodies or account identifiers.
+    const rpc=u.pathname.match(/^\/rest\/v1\/rpc\/(civil_admin_users|civil_invite_list|civil_admin_profile|civil_invite_create|civil_invite_cancel|civil_activate)$/)?.[1];
+    apiFailures.push((rpc||type)+':'+r.status());
    }
   });
   const button=n=>p.getByRole('button',{name:n,exact:true});
@@ -201,10 +204,13 @@ export async function verifyCloudBrowser({url,key,owner,expert,other,admin,owner
   await p.getByLabel('ایمیل',{exact:true}).waitFor();
   mark('administrator-account-approval');
   await enter(admin,adminPassword,'administrator-approval');
+  mark('administrator-open-management');
   await button('مدیریت کاربران').click();
   await p.getByRole('heading',{name:'مدیریت کاربران و دعوت‌نامه‌ها',exact:true}).waitFor();
+  mark('administrator-await-pending-profile');
   const invitedCard=p.locator('[data-user-id="'+invited.id+'"]');
   await invitedCard.getByText('متخصص · در انتظار تأیید / غیرفعال',{exact:true}).waitFor();
+  mark('administrator-approve-profile');
   await invitedCard.getByRole('button',{name:'تأیید و فعال‌سازی',exact:true}).click();
   await button('تأیید تغییر').click();
   await invitedCard.getByText('متخصص · فعال',{exact:true}).waitFor();

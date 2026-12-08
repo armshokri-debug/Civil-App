@@ -551,7 +551,9 @@ begin
  if p_actor is distinct from (select auth.uid()) then raise exception 'not authorized' using errcode='42501'; end if;
  if not civil_private.is_admin_actor(p_actor) then raise exception 'not authorized' using errcode='42501'; end if;
  return query
-  select p.id,u.email,p.role,p.enabled,p.password_ready,p.display_name,
+  -- Supabase Auth uses varchar(255), whereas this RPC promises text.
+  -- PL/pgSQL RETURN QUERY requires the declared result types exactly.
+  select p.id,u.email::text,p.role,p.enabled,p.password_ready,p.display_name,
    case when not p.password_ready then 'pending_activation'
         when p.role='expert' and not p.enabled then 'awaiting_approval'
         when not p.enabled then 'disabled'

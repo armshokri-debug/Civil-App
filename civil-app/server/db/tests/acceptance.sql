@@ -337,6 +337,7 @@ do $adm1$ begin
  begin perform public.civil_admin_profile('00000000-0000-4000-8000-00000000000c',p_enabled=>true); raise exception 'unactivated enable accepted';
  exception when object_not_in_prerequisite_state then null; end;
  if (select count(*) from public.civil_admin_users() u where u.role='admin')<>2 then raise exception 'admin user list'; end if;
+ if not exists(select 1 from public.civil_admin_users() u where u.id='00000000-0000-4000-8000-000000000001' and u.email='c1@example.test' and pg_typeof(u.email)='text'::regtype) then raise exception 'admin email result type or value mismatch'; end if;
 end $adm1$;
 -- Expert directory: active clients see active experts only
 select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000001',false);
