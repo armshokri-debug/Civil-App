@@ -6,6 +6,7 @@ on:
       - '.github/workflows/civil-isolated-supabase.yml'
       - 'civil-app/server/db/**'
       - 'civil-app/server/core/**'
+      - 'civil-app/server/auth/**'
       - 'civil-app/server/invite-server.mjs'
       - 'civil-app/tests/supabase-baseline.mjs'
       - 'civil-app/src/lib/cloud/**'
@@ -74,6 +75,7 @@ jobs:
           supabase --version
           supabase init --help >/dev/null
           supabase init
+          python3 "$GITHUB_WORKSPACE/civil-app/server/auth/configure-local-mail.py" "$dir"
           test ! -d supabase/migrations || test -z "$(find supabase/migrations -name '*.sql' -print -quit)"
           supabase start --help >/dev/null
           supabase status --help >/dev/null

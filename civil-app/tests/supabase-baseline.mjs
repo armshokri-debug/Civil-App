@@ -318,8 +318,20 @@ async function main(){
   await denied(owner.c.storage.from('civil-media').upload(prefix+'/closed-owner.png',expected,{contentType:'image/png',upsert:false}));
   console.log('PASS CIVIL real private browser image bytes, participant access, foreign denial and closed-case/admin path guards');
  };
+ const {createLocalMailReader}=await import('./local-mail.mjs');
+ const readMailLink=createLocalMailReader(status);
+ const mailUser={email:'civil-mail-'+randomUUID()+'@example.test',password:'SyntheticSignup!'+randomBytes(18).toString('hex'),replacement:'SyntheticMailReset!'+randomBytes(18).toString('hex')};
+ const verifyMailAccount=async()=>{
+  const c=client(anon);
+  await denied(c.auth.signInWithPassword({email:mailUser.email,password:mailUser.password}));
+  const data=await check(c.auth.signInWithPassword({email:mailUser.email,password:mailUser.replacement}));
+  const profile=await createCivilRepository(c).loadAccess(data.user.id);
+  assert.equal(profile.role,'client');assert.equal(profile.enabled,true);
+  assert.ok(data.user.email_confirmed_at);
+  console.log('PASS CIVIL captured SMTP signup and recovery, confirmed profile and old-password denial');
+ };
  const {verifyCloudBrowser}=await import('./cloud-browser.mjs');
- await verifyCloudBrowser({url:url.origin,key:anon,owner,expert,other,admin:manager,ownerPassword:owner.password,otherPassword:freshPassword,adminPassword:manager.password,pending,invited,invitedToken,replacement,recoveryLink,verifyAdminChanges,verifyCaseMedia,inviteHandler});
+ await verifyCloudBrowser({url:url.origin,key:anon,owner,expert,other,admin:manager,ownerPassword:owner.password,otherPassword:freshPassword,adminPassword:manager.password,pending,invited,invitedToken,replacement,recoveryLink,verifyAdminChanges,verifyCaseMedia,inviteHandler,mailUser,readMailLink,verifyMailAccount});
  phase='browser-account-server-verification';
  const finalAccount=client(anon);
  await denied(finalAccount.auth.signInWithPassword({email:pending.email,password:pending.password}));
