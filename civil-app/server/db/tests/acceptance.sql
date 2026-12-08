@@ -6,7 +6,9 @@ insert into public.civil_profiles(id,role,display_name,enabled,password_ready) v
  ('00000000-0000-4000-8000-000000000003','expert','expert 1',true,true),
  ('00000000-0000-4000-8000-000000000004','expert','expert 2',true,true),
  ('00000000-0000-4000-8000-000000000005','admin','admin',true,true),
- ('00000000-0000-4000-8000-000000000006','client','pending',true,false);
+ ('00000000-0000-4000-8000-000000000006','client','pending',true,false)
+on conflict (id) do update set role=excluded.role,display_name=excluded.display_name,
+ enabled=excluded.enabled,password_ready=excluded.password_ready;
 insert into public.civil_expert_skills values ('00000000-0000-4000-8000-000000000003','electric'),('00000000-0000-4000-8000-000000000004','plumbing');
 do $$ begin
  if has_table_privilege('anon','public.civil_cases','SELECT') or has_function_privilege('anon','public.civil_case_create(text,text,text,text,text,date,bigint,uuid)','EXECUTE') then raise exception 'anonymous grant'; end if;
