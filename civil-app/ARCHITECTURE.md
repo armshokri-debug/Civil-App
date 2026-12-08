@@ -33,3 +33,6 @@ Run 47857156344 passed all 29 unit tests, including the four imported crypto tes
 
 ## Checkpoint E — identity access boundary
 The pinned Pure Function recovery and invitation UI gating patterns are adapted into a provider-independent session gate and injected Supabase access adapter. Synthetic tests validate all three roles, server-verified identity, activation, errors and stale asynchronous requests. The demo remains isolated and unchanged; actual authentication is not yet enabled. See SHARED-PLATFORM-ADR.md.
+
+## Checkpoint F — email and invitation core
+Portable server-only transport, Persian authentication templates and invitation orchestration reuse the Pure Function patterns without credentials, network calls or application wiring. Durable authorization, reservations, outcome storage, real sender/domain verification and inbox testing remain separate backend acceptance gates.
