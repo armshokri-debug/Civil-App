@@ -1,6 +1,7 @@
 // Data API adapter for the verified CIVIL SQL proposal (checkpoint G).
 // Browser calls only with an injected CIVIL authenticated SDK client.
-// No direct mutations, elevated keys, local/demo fallback or automatic write retries.
+// Case lifecycle mutations use RPCs. Message inserts are limited to the reviewed RLS contract.
+// No elevated keys, local/demo fallback or automatic write retries.
 import {states,stageForStatus} from '../cases.js';
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ROLES=new Set(['client','expert','admin']);
@@ -112,6 +113,25 @@ export function createCivilRepository(client){
         if(event.caseId!==expected)return invalid();
         return event;
       },['case_id',expected]);
+    },
+    async listCaseMessages(caseId){
+      const expected=id(caseId);
+      const rows=await list(client,'civil_case_messages','id,case_id,sender_id,body,created_at','id',row=>{
+        if(id(row.case_id)!==expected)return invalid();
+        const body=string(row.body),at=string(row.created_at);
+        if(!body.trim()||body.length>1000||!Number.isFinite(Date.parse(at)))return invalid();
+        return Object.freeze({id:id(row.id),caseId:expected,senderId:id(row.sender_id),body,at});
+      },['case_id',expected]);
+      return rows.sort((a,b)=>Date.parse(a.at)-Date.parse(b.at)||a.id.localeCompare(b.id));
+    },
+    async postCaseMessage(caseId,senderId,body){
+      const expected=id(caseId),sender=id(senderId),text=string(body).trim();
+      if(!text||text.length>1000)throw new CivilDataError('invalid_request');
+      const row=await request(()=>client.from('civil_case_messages').insert({case_id:expected,sender_id:sender,body:text}).select('id,case_id,sender_id').single(),true);
+      return committedResult(()=>{
+        if(id(row.case_id)!==expected||id(row.sender_id)!==sender)return invalid();
+        return id(row.id);
+      });
     },
     async createCase(input){
       if(!['project','service'].includes(input.kind)||!CATEGORIES.has(input.category))return invalid();

@@ -54,3 +54,36 @@ test('detail returns no data after server access disappears during read',async()
  x.repository.getCase=async()=>++reads===1?row:null;
  await assert.rejects(w.detail(cid),{code:'access_denied'});assert.deepEqual(w.state.cases,[]);
 });
+
+test('optional case conversation shares the verified case detail boundary',async()=>{
+ const x=setup(),w=createCloudWorkspace(x);
+ x.repository.listCaseMessages=async()=>[{id:'m1',caseId:cid,senderId:client,body:'fixture',at:'2026-01-01T00:00:00Z'}];
+ await w.start('expert');
+ const d=await w.detail(cid,{includeMessages:true});
+ assert.equal(d.messages[0].body,'fixture');assert.ok(Object.isFrozen(d.messages[0]));
+ x.repository.listCaseMessages=async()=>[{caseId:'foreign'}];
+ await assert.rejects(w.detail(cid,{includeMessages:true}),{code:'contract_invalid'});
+});
+test('case conversation discards late results after sign-out',async()=>{
+ const x=setup(),w=createCloudWorkspace(x);await w.start('expert');
+ let release;
+ x.repository.listCaseMessages=()=>new Promise(r=>release=r);
+ const pending=w.detail(cid,{includeMessages:true});
+ while(!release)await Promise.resolve();
+ w.stop();release([]);
+ await assert.rejects(pending,{code:'session_changed'});
+ assert.equal(w.state.status,'signed-out');
+});
+test('message sender is bound to the verified identity and closed cases cannot send',async()=>{
+ const x=setup(),w=createCloudWorkspace(x);
+ let sent;
+ x.repository.postCaseMessage=async(...args)=>{sent=args;return 'message-receipt';};
+ await w.start('expert');
+ await assert.rejects(async()=>w.postCaseMessage(cid,' '),{code:'invalid_request'});
+ assert.equal((await w.postCaseMessage(cid,'hello')).receipt,'message-receipt');
+ assert.deepEqual(sent,[cid,expert,'hello']);
+ x.repository.listCases=async()=>[{...row,status:'done'}];
+ await w.refresh();
+ await assert.rejects(async()=>w.postCaseMessage(cid,'closed'),{code:'access_denied'});
+ await assert.rejects(async()=>w.postCaseMessage('foreign','test'),{code:'access_denied'});
+});

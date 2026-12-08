@@ -50,6 +50,8 @@ export async function verifyCloudBrowser({url,key,owner,expert,other,admin,owner
     await p.getByRole('combobox',{name:'متخصص',exact:true}).selectOption(expert.id);
    }
    if(name==='quote')await p.getByLabel('قیمت پیشنهادی (تومان)',{exact:true}).fill(value);
+   if(['report','submit','rework','review'].includes(name))await p.getByRole('textbox',{name:'شرح یا یادداشت',exact:true}).fill(value);
+   if(name==='review')await p.getByRole('combobox',{name:'امتیاز',exact:true}).selectOption('5');
    await button('ثبت اقدام').click();
    await p.getByRole('status').filter({hasText:'عملیات در سرور ثبت شد.'}).waitFor();
   };
@@ -81,10 +83,48 @@ export async function verifyCloudBrowser({url,key,owner,expert,other,admin,owner
   await enter(expert,expert.password,'expert');
   await open();await action('accept');await open();await action('quote','350');await leave();
   await enter(owner,ownerPassword,'owner-return');
-  await open();await action('approve');await leave();
+  await open();await action('approve');
+  const ownerMessage='Synthetic owner conversation',expertMessage='Synthetic expert conversation';
+  const send=async text=>{
+   mark('send-case-message');
+   await p.getByRole('textbox',{name:'پیام پروژه',exact:true}).fill(text);
+   await button('ارسال پیام').click();
+   await p.getByRole('status').filter({hasText:'پیام در سرور ثبت شد.'}).waitFor();
+   await p.locator('.civil-cloud-conversation').getByText(text,{exact:true}).waitFor();
+  };
+  await open();await send(ownerMessage);await leave();
+  await enter(expert,expert.password,'expert-execution');
+  await open();await p.locator('.civil-cloud-conversation').getByText(ownerMessage,{exact:true}).waitFor();
+  await send(expertMessage);
+  await action('start');await open();await action('report','Synthetic progress');
+  await open();await action('submit','Synthetic first submission');await leave();
+  await enter(owner,ownerPassword,'owner-rework');
+  await open();await p.locator('.civil-cloud-conversation').getByText(expertMessage,{exact:true}).waitFor();
+  await action('rework','Synthetic correction');await leave();
+  await enter(expert,expert.password,'expert-final-delivery');
+  await open();await action('submit','Synthetic final submission');await leave();
+  await enter(owner,ownerPassword,'owner-final-review');
+  await open();await action('confirm');await open();
+  assert.equal(await button('ارسال پیام').count(),0);
+  await action('review','Synthetic accepted review');await open();
+  await p.getByText('Synthetic accepted review',{exact:false}).first().waitFor();
+  assert.equal(await p.getByRole('combobox',{name:'اقدام',exact:true}).count(),0);
+  await leave();
+  await enter(other,otherPassword,'foreign-final');
+  assert.equal(await p.getByRole('button').filter({hasText:title}).count(),0);
+  await leave();
+  // Verify final authoritative state independently from what the UI displays.
+  const final=(await owner.repo.listCases()).find(o=>o.title===title);
+  assert.equal(final?.status,'done');assert.equal(final.review.rating,5);
+  assert.equal(final.review.text,'Synthetic accepted review');
+  const history=await owner.repo.listEvents(final.id);
+  assert.deepEqual(history.map(e=>e.action),['create','assign','accept','quote','approve','start','report','submit','rework','submit','confirm','review']);
+  const messages=await owner.repo.listCaseMessages(final.id);
+  assert.deepEqual(messages.map(m=>m.body).sort(),[ownerMessage,expertMessage].sort());
+  // The foreign account was independently verified in a fresh browser session above.
   assert.deepEqual(faults,[]);
   await context.close();
-  console.log('PASS CIVIL real browser client creation, foreign isolation, admin assignment, expert acceptance/quote and client approval');
+  console.log('PASS CIVIL real browser full project lifecycle, private case conversation, rework, final delivery, rating and foreign isolation');
  }catch(e){
   // Never publish form values, URLs, tokens, response bodies, stack traces
   // or raw Playwright error text. Only fixed stage names and safe UI state.

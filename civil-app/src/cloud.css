@@ -17,3 +17,7 @@
 .civil-cloud .section-heading{flex-wrap:wrap}
 .civil-cloud .portal-event,.civil-cloud .panel{overflow-wrap:anywhere}
 .civil-cloud button:disabled,.civil-cloud-login button:disabled{opacity:.55;cursor:not-allowed}
+
+.civil-cloud-conversation{display:grid;gap:12px;min-width:0}
+.civil-cloud-conversation .chat-area{min-height:0;max-height:420px;overflow:auto;display:flex;flex-direction:column;gap:8px}
+.civil-cloud-conversation .bubble{max-width:85%;overflow-wrap:anywhere;white-space:pre-wrap}

@@ -72,7 +72,7 @@ export function createCloudWorkspace({gate,repository,onChange=()=>{}}){
       return {receipt,state};
     }finally{if(g===generation)busy=false;}
   }
-  async function detail(caseId){
+  async function detail(caseId,{includeMessages=false}={}){
     if(busy)throw new CivilDataError('mutation_busy');
     if(!active||current.status!=='ready'||!current.cases.some(c=>c.id===caseId))throw new CivilDataError('access_denied');
     const g=generation,s=++sequence,profile=current.profile;
@@ -86,7 +86,8 @@ export function createCloudWorkspace({gate,repository,onChange=()=>{}}){
       await check();
       const before=await repository.getCase(caseId);
       if(!before)throw new CivilDataError('access_denied');
-      const [events,team]=await Promise.all([repository.listEvents(caseId),repository.listMembers(caseId)]);
+      const [events,team,messages]=await Promise.all([repository.listEvents(caseId),repository.listMembers(caseId),includeMessages?repository.listCaseMessages(caseId):Promise.resolve([])]);
+      if(messages.some(m=>m.caseId!==caseId))throw new CivilDataError('contract_invalid');
       if(!valid(g,s))throw new CivilDataError('session_changed');
       const after=await repository.getCase(caseId);
       if(!after)throw new CivilDataError('access_denied');
@@ -94,7 +95,7 @@ export function createCloudWorkspace({gate,repository,onChange=()=>{}}){
       await check();
       const item=Object.freeze({...after,team:Object.freeze([...team]),events:Object.freeze(events.map(e=>Object.freeze({...e})))});
       if(!canPresentCase(profile,item))throw new CivilDataError('access_denied');
-      return Object.freeze({case:item,actions:Object.freeze(caseActions(profile,item))});
+      return Object.freeze({case:item,actions:Object.freeze(caseActions(profile,item)),...(includeMessages?{messages:Object.freeze(messages.map(m=>Object.freeze({...m})))}:{})});
     }catch(error){
       if(valid(g,s)&&['access_denied','session_changed','stale_revision'].includes(error?.code))publish(snapshot('reconcile',null,[],error.code));
       throw new CivilDataError(error?.code||'read_failed');
@@ -123,6 +124,15 @@ export function createCloudWorkspace({gate,repository,onChange=()=>{}}){
   return Object.freeze({
     get state(){return current;},start,stop,refresh,detail,directory,
     create(input){return write(()=>repository.createCase(input));},
+    postCaseMessage(caseId,body){
+      const target=current.cases.find(c=>c.id===caseId);
+      const profile=current.profile;
+      if(!target||!profile||['done','cancelled'].includes(target.status))throw new CivilDataError('access_denied');
+      if(typeof body!=='string'||!body.trim()||body.trim().length>1000)throw new CivilDataError('invalid_request');
+      // Sender comes from the verified workspace identity, not from UI input.
+      // RLS and the database trigger recheck membership and terminal status.
+      return write(()=>repository.postCaseMessage(caseId,profile.id,body));
+    },
     act(caseId,action,input){
       const target=current.cases.find(c=>c.id===caseId);
       if(!target)throw new CivilDataError('access_denied');
