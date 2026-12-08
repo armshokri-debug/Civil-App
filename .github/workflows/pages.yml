@@ -36,6 +36,10 @@ jobs:
           npm run build -- --base=./
           test -f dist/index.html
           test -f dist/assets/villa.webp
+          # Compile both entry points. Never use live credentials in CI.
+          VITE_CIVIL_API_URL=http://127.0.0.1:54321 VITE_CIVIL_PUBLIC_KEY=sb_publishable_civil_build_fixture npm run build -- --mode cloud --base=./
+          test -f dist-cloud/index.html
+          # The default Pages artifact remains dist, never dist-cloud.
       - name: Prepare pinned Playwright client and verify preinstalled browsers
         timeout-minutes: 4
         working-directory: civil-app
