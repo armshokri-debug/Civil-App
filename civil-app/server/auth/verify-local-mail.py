@@ -43,7 +43,26 @@ def run():
     for kind, subject in (("CONFIRMATION","CIVIL email confirmation"),("RECOVERY","CIVIL password recovery")):
         require(env.get("GOTRUE_MAILER_SUBJECTS_"+kind) == subject,"auth-template-subject-"+kind.lower())
         target=urllib.parse.urlsplit(env.get("GOTRUE_MAILER_TEMPLATES_"+kind,""))
-        require(target.scheme=="http" and target.hostname in ("supabase_kong_"+project,"kong") and target.port==8088 and target.path=="/email/"+kind.lower()+".html","auth-template-route-"+kind.lower())
+        # Check the actual internal route and exact template bytes, rather than
+        # assuming a CLI-specific path or port. No external hosts or redirects.
+        require(target.scheme=="http" and target.hostname in ("supabase_kong_"+project,"kong") and target.port in (None, 8000, 8088) and not target.username and not target.password and not target.query and not target.fragment and target.path.startswith("/email/") and target.path.count("/")==2 and target.path.endswith(".html"),"auth-template-route-"+kind.lower())
+        expected=(root / "supabase" / "templates" / (kind.lower()+".html")).read_bytes()
+        # Resolve the approved internal gateway through Docker inspection,
+        # not through external DNS. Require a shared Docker network.
+        gateway=inspect("supabase_kong_"+project)
+        shared=set(auth["NetworkSettings"]["Networks"]) & set(gateway["NetworkSettings"]["Networks"])
+        require(len(shared)==1,"auth-gateway-network")
+        ip=gateway["NetworkSettings"]["Networks"][next(iter(shared))]["IPAddress"]
+        import ipaddress
+        require(ipaddress.ip_address(ip).is_private,"auth-gateway-ip")
+        # Direct connection to the isolated gateway, with no redirect or proxy.
+        url="http://"+ip+":"+str(target.port or 80)+target.path
+        class RejectRedirect(urllib.request.HTTPRedirectHandler):
+            def redirect_request(self,*args,**kwargs):
+                return None
+        gateway_opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),RejectRedirect())
+        with gateway_opener.open(url,timeout=5) as response:
+            require(response.status==200 and response.read(len(expected)+1)==expected,"auth-template-content-"+kind.lower())
     bindings=mail["NetworkSettings"]["Ports"].get("1025/tcp") or []
     require(any(x.get("HostPort")=="54325" for x in bindings),"smtp-probe-port-not-published")
     raw=next((status[k] for k in ("MAILPIT_URL","mailpit_url","INBUCKET_URL","inbucket_url","LOCAL_SMTP_URL","local_smtp_url") if status.get(k)),None)
