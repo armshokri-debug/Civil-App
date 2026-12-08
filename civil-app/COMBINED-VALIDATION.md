@@ -10,3 +10,6 @@ Passing synthetic tests does not establish a safe production Auth/API boundary. 
 
 ## Purpose
 Validate that both packages coexist, all current tests pass, and the authenticated encrypted backup restore inventories the expanded schema rather than only the original six datasets. Further changes are integrated only from reviewed worker checkpoints. No production data or keys are used.
+
+## Combined restore failure investigation
+CI 48050908238 passed expanded PostgreSQL acceptance, then failed the restore rehearsal with only a generic diagnostic. The original implementation compared raw ACL serialization, including incidental ordering and explicit/default representation. Normalize effective privilege entries (grantor, grantee, privilege, grant option) and compare owner IDs, preserving all other inventory checks. Report exact failing phase and mismatched inventory categories without exposing row contents. Also verify source schema unchanged. This corrects a known comparator weakness; the exact cause of the prior failure remains unconfirmed until the new run provides evidence. No backend code or acceptance gates removed.
