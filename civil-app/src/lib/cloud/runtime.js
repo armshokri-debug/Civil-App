@@ -3,12 +3,13 @@
 // Auth events are invalidation signals, not authorization evidence.
 import {createCivilRepository,CivilDataError} from './repository.js';
 import {createCloudWorkspace} from './workspace.js';
+import {createCaseMedia} from './case-media.js';
 import {createSupabaseAccessGate} from '../auth/supabase-access.js';
 export function createCivilCloudRuntime({client,markers,onChange}){
   if(typeof client?.auth?.onAuthStateChange!=='function'||typeof client?.auth?.signOut!=='function')throw new CivilDataError('not_configured');
   const repository=createCivilRepository(client);
   const gate=createSupabaseAccessGate({client,markers,loadAccess:repository.loadAccess});
-  const workspace=createCloudWorkspace({gate,repository,onChange});
+  const workspace=createCloudWorkspace({gate,repository,media:createCaseMedia(client),onChange});
   let disposed=false,selectedRole,epoch=0;
   const live=()=>{if(disposed)throw new CivilDataError('session_changed');};
   // Keep the callback synchronous: SDK auth locks must not be reentered.
@@ -34,6 +35,9 @@ export function createCivilCloudRuntime({client,markers,onChange}){
     refresh(options){live();return workspace.refresh(options);},
     beginFlow(kind){live();++epoch;workspace.stop();return gate.beginFlow(kind);},
     detail(id,options){live();return workspace.detail(id,options);},
+    listCaseMedia(id){live();return workspace.listCaseMedia(id);},
+    readCaseMedia(id,name){live();return workspace.readCaseMedia(id,name);},
+    uploadCaseMedia(id,file){live();return workspace.uploadCaseMedia(id,file);},
     postCaseMessage(id,body){live();return workspace.postCaseMessage(id,body);},
     directory(){live();return workspace.directory();},
     inbox(){live();return workspace.inbox();},

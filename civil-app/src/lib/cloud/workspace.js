@@ -5,7 +5,7 @@ import {CivilDataError} from './repository.js';
 import {canPresentCase,caseActions} from '../case-permissions.js';
 import {groupDirectMessages,canSendDirect} from './direct-messages.js';
 const snapshot=(status,profile=null,cases=[],issue=null)=>Object.freeze({status,profile,cases:Object.freeze([...cases]),issue});
-export function createCloudWorkspace({gate,repository,onChange=()=>{}}){
+export function createCloudWorkspace({gate,repository,media,onChange=()=>{}}){
   let generation=0,active=false,busy=false,current=snapshot('signed-out'),sequence=0,boundIdentity=null,expectedRole;
   const publish=next=>{current=next;onChange(next);return next;};
   const valid=(g,s)=>active&&g===generation&&s===sequence;
@@ -56,7 +56,7 @@ export function createCloudWorkspace({gate,repository,onChange=()=>{}}){
         const verified=await gate.refresh(profile.role);
         if(!valid(g,s))throw new CivilDataError('session_changed');
         if(verified.status!=='ready'||verified.profile.id!==profile.id)throw new CivilDataError('access_denied');
-        receipt=await operation();
+        receipt=await operation(()=>{if(!valid(g,s))throw new CivilDataError('session_changed');});
       }
       catch(error){
         if(valid(g,s)){
@@ -100,6 +100,30 @@ export function createCloudWorkspace({gate,repository,onChange=()=>{}}){
       return Object.freeze({case:item,actions:Object.freeze(caseActions(profile,item)),...(includeMessages?{messages:Object.freeze(messages.map(m=>Object.freeze({...m})))}:{})});
     }catch(error){
       if(valid(g,s)&&['access_denied','session_changed','stale_revision'].includes(error?.code))publish(snapshot('reconcile',null,[],error.code));
+      throw new CivilDataError(error?.code||'read_failed');
+    }finally{if(g===generation)busy=false;}
+  }
+  async function readMedia(caseId,operation){
+    if(busy)throw new CivilDataError('mutation_busy');
+    if(!media||!active||current.status!=='ready'||!current.cases.some(c=>c.id===caseId))throw new CivilDataError('access_denied');
+    const profile=current.profile,g=generation,s=++sequence;
+    busy=true;
+    const verify=async()=>{
+      const verified=await gate.refresh(profile.role);
+      if(!valid(g,s))throw new CivilDataError('session_changed');
+      if(verified.status!=='ready'||verified.profile.id!==profile.id)throw new CivilDataError('access_denied');
+    };
+    try{
+      await verify();
+      if(!await repository.getCase(caseId))throw new CivilDataError('access_denied');
+      if(!valid(g,s))throw new CivilDataError('session_changed');
+      const data=await operation();
+      if(!valid(g,s))throw new CivilDataError('session_changed');
+      if(!await repository.getCase(caseId))throw new CivilDataError('access_denied');
+      await verify();
+      return data;
+    }catch(error){
+      if(valid(g,s)&&['access_denied','session_changed'].includes(error?.code))publish(snapshot('reconcile',null,[],error.code));
       throw new CivilDataError(error?.code||'read_failed');
     }finally{if(g===generation)busy=false;}
   }
@@ -198,6 +222,18 @@ export function createCloudWorkspace({gate,repository,onChange=()=>{}}){
         const thread=groupDirectMessages(profile,rows).find(t=>t.clientId===clientId&&t.expertId===expertId)||{clientId,expertId,messages:[]};
         if(!canSendDirect(profile,thread))throw new CivilDataError('access_denied');
         return repository.postDirectMessage(clientId,expertId,profile.id,body);
+      });
+    },
+    listCaseMedia(caseId){return readMedia(caseId,()=>media.list(caseId));},
+    readCaseMedia(caseId,name){return readMedia(caseId,()=>media.download(caseId,name));},
+    uploadCaseMedia(caseId,file){
+      const target=current.cases.find(c=>c.id===caseId);
+      if(!media||!target||['done','cancelled'].includes(target.status))throw new CivilDataError('access_denied');
+      return write(async check=>{
+        const latest=await repository.getCase(caseId);
+        check();
+        if(!latest||['done','cancelled'].includes(latest.status))throw new CivilDataError('access_denied');
+        return media.upload(caseId,file,check);
       });
     },
     create(input){return write(()=>repository.createCase(input));},

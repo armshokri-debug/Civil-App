@@ -281,8 +281,23 @@ async function main(){
  await denied(owner.c.rpc('civil_admin_users'));
  console.log('PASS CIVIL actual administrator user/invitation RPC row contract and non-admin denial');
  phase='real-browser-operational-portal';
+ const verifyCaseMedia=async(id,expected)=>{
+  const prefix='case/'+id;
+  const files=await check(owner.c.storage.from('civil-media').list(prefix,{limit:100}));
+  assert.equal(files.length,1);
+  assert.match(files[0].name,/^[a-f0-9-]{36}\.png$/);
+  const path=prefix+'/'+files[0].name;
+  const loaded=await check(expert.c.storage.from('civil-media').download(path));
+  assert.deepEqual(Buffer.from(await loaded.arrayBuffer()),expected);
+  assert.deepEqual(await check(newSession.storage.from('civil-media').list(prefix,{limit:100})),[]);
+  await denied(newSession.storage.from('civil-media').download(path));
+  await denied(manager.c.storage.from('civil-media').upload(prefix+'/closed.png',expected,{contentType:'image/png',upsert:false}));
+  await denied(manager.c.storage.from('civil-media').upload('unscoped.png',expected,{contentType:'image/png',upsert:false}));
+  await denied(owner.c.storage.from('civil-media').upload(prefix+'/closed-owner.png',expected,{contentType:'image/png',upsert:false}));
+  console.log('PASS CIVIL real private browser image bytes, participant access, foreign denial and closed-case/admin path guards');
+ };
  const {verifyCloudBrowser}=await import('./cloud-browser.mjs');
- await verifyCloudBrowser({url:url.origin,key:anon,owner,expert,other,admin:manager,ownerPassword:owner.password,otherPassword:freshPassword,adminPassword:manager.password,pending,invited,invitedToken,replacement,recoveryLink,verifyAdminChanges});
+ await verifyCloudBrowser({url:url.origin,key:anon,owner,expert,other,admin:manager,ownerPassword:owner.password,otherPassword:freshPassword,adminPassword:manager.password,pending,invited,invitedToken,replacement,recoveryLink,verifyAdminChanges,verifyCaseMedia});
  phase='browser-account-server-verification';
  const finalAccount=client(anon);
  await denied(finalAccount.auth.signInWithPassword({email:pending.email,password:pending.password}));

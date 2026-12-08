@@ -641,6 +641,12 @@ end $st3$;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000005',false);
 do $st4$ begin
  if (select count(*) from storage.objects)<>2 then raise exception 'admin storage read'; end if;
+ begin insert into storage.objects(bucket_id,name,owner) values('civil-media','unscoped.png',(select auth.uid()));
+  raise exception 'administrator malformed path accepted';
+ exception when insufficient_privilege then null; end;
+ begin insert into storage.objects(bucket_id,name,owner) values('civil-media','case/'||current_setting('civil.test.case3')||'/closed.png',(select auth.uid()));
+  raise exception 'administrator closed-case upload accepted';
+ exception when insufficient_privilege then null; end;
 end $st4$;
 reset role;
 set role authenticated;

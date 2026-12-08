@@ -910,10 +910,10 @@ do $civil_storage$ begin
   -- avatar/<profile-uuid>/<single-segment-file>. media_path_owner only
   -- matches a strict pattern, so traversal and extra segments deny.
   if not exists (select 1 from pg_policies where schemaname='storage' and tablename='objects' and policyname='civil_media_select') then
-   execute 'create policy civil_media_select on storage.objects for select to authenticated using (bucket_id=''civil-media'' and (civil_private.is_admin() or civil_private.media_path_owner(name,''avatar'')=(select auth.uid()) or (civil_private.media_path_owner(name,''case'') is not null and civil_private.can_read_case(civil_private.media_path_owner(name,''case'')))))';
+   execute 'create policy civil_media_select on storage.objects for select to authenticated using (bucket_id=''civil-media'' and ((civil_private.media_path_owner(name,''avatar'') is not null and (civil_private.is_admin() or (civil_private.can_direct() and civil_private.media_path_owner(name,''avatar'')=(select auth.uid())))) or (civil_private.media_path_owner(name,''case'') is not null and civil_private.can_read_case(civil_private.media_path_owner(name,''case'')))))';
   end if;
   if not exists (select 1 from pg_policies where schemaname='storage' and tablename='objects' and policyname='civil_media_insert') then
-   execute 'create policy civil_media_insert on storage.objects for insert to authenticated with check (bucket_id=''civil-media'' and (civil_private.is_admin() or (civil_private.can_direct() and civil_private.media_path_owner(name,''avatar'')=(select auth.uid())) or (civil_private.media_path_owner(name,''case'') is not null and civil_private.can_post_case(civil_private.media_path_owner(name,''case'')))))';
+   execute 'create policy civil_media_insert on storage.objects for insert to authenticated with check (bucket_id=''civil-media'' and ((civil_private.can_direct() and civil_private.media_path_owner(name,''avatar'')=(select auth.uid())) or (civil_private.media_path_owner(name,''case'') is not null and civil_private.can_post_case(civil_private.media_path_owner(name,''case'')))))';
   end if;
  end if;
 end

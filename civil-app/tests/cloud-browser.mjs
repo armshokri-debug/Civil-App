@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import {build,preview} from 'vite';
 import {chromium} from 'playwright';
-export async function verifyCloudBrowser({url,key,owner,expert,other,admin,ownerPassword,otherPassword,adminPassword,pending,invited,invitedToken,replacement,recoveryLink,verifyAdminChanges}){
+export async function verifyCloudBrowser({url,key,owner,expert,other,admin,ownerPassword,otherPassword,adminPassword,pending,invited,invitedToken,replacement,recoveryLink,verifyAdminChanges,verifyCaseMedia}){
  assert.equal(process.env.GITHUB_ACTIONS,'true');
  assert.equal(process.env.CIVIL_LOCAL_ONLY,'1');
  assert.ok(['127.0.0.1','localhost'].includes(new URL(url).hostname));
@@ -95,9 +95,25 @@ export async function verifyCloudBrowser({url,key,owner,expert,other,admin,owner
    await p.getByRole('status').filter({hasText:'پیام در سرور ثبت شد.'}).waitFor();
    await p.locator('.civil-cloud-conversation').getByText(text,{exact:true}).waitFor();
   };
-  await open();await send(ownerMessage);await leave();
+  await open();await send(ownerMessage);
+  mark('case-private-image-upload');
+  const image=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jLmcAAAAASUVORK5CYII=','base64');
+  await p.getByLabel('انتخاب تصویر پروژه',{exact:true}).setInputFiles({name:'fixture.png',mimeType:'image/png',buffer:image});
+  await button('بارگذاری تصویر').click();
+  await p.getByText('تصویر پروژه در سرور ثبت شد.',{exact:true}).waitFor();
+  await button('مشاهده تصویر ۱').click();
+  await p.getByRole('img',{name:'تصویر خصوصی پروژه',exact:true}).waitFor();
+  await p.waitForFunction(()=>{const i=document.querySelector('.civil-cloud-image img');return i?.complete&&i.naturalWidth===1;});
+  await button('بستن تصویر').click();
+  assert.equal(await p.locator('.civil-cloud-image img').count(),0);
+  await leave();
   await enter(expert,expert.password,'expert-execution');
   await open();await p.locator('.civil-cloud-conversation').getByText(ownerMessage,{exact:true}).waitFor();
+  mark('case-private-image-participant');
+  await button('دریافت تصاویر پروژه').click();
+  await button('مشاهده تصویر ۱').click();
+  await p.waitForFunction(()=>{const i=document.querySelector('.civil-cloud-image img');return i?.complete&&i.naturalWidth===1;});
+  await button('بستن تصویر').click();
   await send(expertMessage);
   await action('start');await open();await action('report','Synthetic progress');
   await open();await action('submit','Synthetic first submission');await leave();
@@ -109,6 +125,9 @@ export async function verifyCloudBrowser({url,key,owner,expert,other,admin,owner
   await enter(owner,ownerPassword,'owner-final-review');
   await open();await action('confirm');await open();
   assert.equal(await button('ارسال پیام').count(),0);
+  assert.equal(await button('بارگذاری تصویر').count(),0);
+  await button('دریافت تصاویر پروژه').click();
+  await button('مشاهده تصویر ۱').waitFor();
   await action('review','Synthetic accepted review');await open();
   await p.getByText('Synthetic accepted review',{exact:false}).first().waitFor();
   assert.equal(await p.getByRole('combobox',{name:'اقدام',exact:true}).count(),0);
@@ -161,6 +180,7 @@ export async function verifyCloudBrowser({url,key,owner,expert,other,admin,owner
   const final=(await owner.repo.listCases()).find(o=>o.title===title);
   assert.equal(final?.status,'done');assert.equal(final.review.rating,5);
   assert.equal(final.review.text,'Synthetic accepted review');
+  await verifyCaseMedia(final.id,image);
   const history=await owner.repo.listEvents(final.id);
   assert.deepEqual(history.map(e=>e.action),['create','assign','accept','quote','approve','start','report','submit','rework','submit','confirm','review']);
   const messages=await owner.repo.listCaseMessages(final.id);
