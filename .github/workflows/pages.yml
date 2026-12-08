@@ -90,6 +90,15 @@ jobs:
         env:
           DB_CONTAINER: ${{ job.services.postgres.id }}
         run: node civil-app/scripts/core/ci-restore-rehearsal.cjs
+      - name: Verify destructive rollback on disposable fixture only
+        env:
+          DB_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -eu
+          test -n "$DB_CONTAINER"
+          for file in civil-app/server/db/proposals/rollback.sql civil-app/server/db/tests/rollback-check.sql; do
+            docker exec -i "$DB_CONTAINER" psql -X -U postgres -d civil_fixture -v ON_ERROR_STOP=1 < "$file"
+          done
   deploy:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     needs: [build, database]

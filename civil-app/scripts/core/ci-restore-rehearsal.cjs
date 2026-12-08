@@ -17,7 +17,7 @@ const source='civil_fixture',target='civil_restore_fixture';
 // silently omit newly integrated message/invitation tables. Fixture only.
 const tables=db=>JSON.parse(query(db,`select coalesce(jsonb_agg(jsonb_build_array(n.nspname,c.relname,format('%I.%I',n.nspname,c.relname)) order by n.nspname,c.relname),'[]')::text
  from pg_class c join pg_namespace n on n.oid=c.relnamespace
- where c.relkind in ('r','p') and (n.nspname in ('auth','civil_private','storage') or (n.nspname='public' and left(c.relname,6)='civil_'))`));
+ where c.relkind in ('r','p') and (n.nspname in ('auth','civil_private','storage') or (n.nspname='public' and (left(c.relname,6)='civil_' or c.relname='fixture_marker')))`));
 const fingerprint=db=>Object.fromEntries(tables(db).map(([namespace,name,qualified])=>{
  // Identifiers are quoted by PostgreSQL's format(), not concatenated from
  // user input. Do not print row data or SQL dump content into CI logs.
@@ -27,7 +27,7 @@ const fingerprint=db=>Object.fromEntries(tables(db).map(([namespace,name,qualifi
 const schema=db=>JSON.parse(query(db,`with rel as (
  select c.oid,n.nspname,c.relname,c.relkind,c.relrowsecurity,c.relforcerowsecurity,c.relacl,c.relowner
  from pg_class c join pg_namespace n on n.oid=c.relnamespace
- where c.relkind in ('r','p') and (n.nspname in ('auth','civil_private','storage') or (n.nspname='public' and left(c.relname,6)='civil_'))
+ where c.relkind in ('r','p') and (n.nspname in ('auth','civil_private','storage') or (n.nspname='public' and (left(c.relname,6)='civil_' or c.relname='fixture_marker')))
 )
 select jsonb_build_object(
  'tables',(select jsonb_agg(jsonb_build_array(nspname,relname,relkind,relrowsecurity,relforcerowsecurity,relowner,(select coalesce(jsonb_agg(jsonb_build_array(a.grantor,a.grantee,a.privilege_type,a.is_grantable) order by a.grantor,a.grantee,a.privilege_type,a.is_grantable),'[]') from aclexplode(nullif(coalesce(relacl,acldefault('r',relowner)),'{}'::aclitem[])) a)) order by nspname,relname) from rel),

@@ -60,14 +60,21 @@ async function main(){
  phase='authenticated-user-bootstrap';
  const password='SyntheticOnly!'+randomBytes(18).toString('hex');
  const emailFor=name=>'civil-'+name+'-'+randomUUID()+'@example.test';
- async function user(name,confirmed=true){
-  const email=emailFor(name);
+ async function user(name,confirmed=true,email=emailFor(name)){
   const made=await check(admin.auth.admin.createUser({email,password,email_confirm:confirmed}));
   const c=client(anon);
   await check(c.auth.signInWithPassword({email,password}));
   assert.equal((await check(c.auth.getUser())).user.id,made.user.id);
   return {c,id:made.user.id,email};
  }
+ let ready=false;
+ for(let i=0;i<30;i++){
+  const r=await guest.from('civil_profiles').select('id').limit(1);
+  if(r.error?.code==='42501'||r.status===401||r.status===403){ready=true;break;}
+  if(!r.error)throw Error('Anonymous profile access granted');
+  await sleep(500);
+ }
+ assert.ok(ready,'Data API schema reload or anonymous denial not confirmed');
  const adminUser=await user('admin');
  assert.equal(await check(adminUser.c.rpc('civil_activate',{p_token:null,p_name:'Local admin'})),'client');
  sql("update public.civil_profiles set role='admin',enabled=true,password_ready=true where id='"+adminUser.id+"'::uuid");
@@ -102,7 +109,7 @@ async function main(){
  console.log('PASS CIVIL server-only invitation delivery and payload reservation');
 
  phase='invited-expert-activation';
- const expert=await user('expert');
+ const expert=await user('expert',true,expertEmail);
  await denied(expert.c.rpc('civil_activate',{p_token:randomUUID(),p_name:'Expert'}));
  assert.equal(await check(expert.c.rpc('civil_activate',{p_token:resolved.token,p_name:'Local expert'})),'expert');
  const awaiting=await access(expert.c);
@@ -129,10 +136,13 @@ async function main(){
  await denied(other.c.storage.from('civil-media').upload('avatar/'+owner.id+'/x.png',image,{contentType:'image/png',upsert:false}));
  await denied(other.c.storage.from('civil-media').upload('avatar/'+owner.id+'/../case/'+randomUUID()+'/x.png',image,{contentType:'image/png',upsert:false}));
  await denied(guest.storage.from('civil-media').upload('avatar/'+owner.id+'/guest.png',image,{contentType:'image/png',upsert:false}));
- console.log('PASS CIVIL private Storage avatar ownership and traversal denial');
+ await denied(owner.c.storage.from('civil-media').upload('avatar/'+owner.id+'/bad.txt',Buffer.from('fixture'),{contentType:'text/plain',upsert:false}));
+ await denied(owner.c.storage.from('civil-media').upload('avatar/'+owner.id+'/large.png',Buffer.alloc(5242881),{contentType:'image/png',upsert:false}));
+ console.log('PASS CIVIL private Storage avatar ownership, traversal, MIME and size denial');
 
  phase='rollback-safety';
- sql("delete from storage.objects where bucket_id='civil-media'");
+ await check(admin.storage.from('civil-media').remove(['avatar/'+owner.id+'/me.png']));
+ assert.equal(sql("select count(*) from storage.objects where bucket_id='civil-media'"),'0');
  execFileSync('psql',[db.href,'-X','-q','-v','ON_ERROR_STOP=1','-f',fileURLToPath(new URL('../server/db/proposals/rollback.sql',import.meta.url))],{stdio:['ignore','pipe','pipe'],timeout:60000});
  assert.equal(sql("select (to_regclass('public.civil_profiles') is null and to_regclass('auth.users') is not null and to_regclass('storage.objects') is not null)::text"),'true');
  assert.equal(sql("select ((select count(*) from auth.users)>0)::text"),'true');

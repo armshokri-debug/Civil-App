@@ -56,6 +56,10 @@ drop function if exists public.civil_admin_profile(uuid,text,boolean,text);
 drop function if exists public.civil_activate(uuid,text);
 drop function if exists public.civil_access();
 
+-- Message policies depend on the helpers below; drop relations first.
+drop table if exists public.civil_direct_messages;
+drop table if exists public.civil_case_messages;
+
 -- Private functions
 drop function if exists civil_private.invite_record(uuid,text,text);
 drop function if exists civil_private.invite_reserve(uuid,uuid);
@@ -76,8 +80,6 @@ drop function if exists civil_private.can_direct();
 drop function if exists civil_private.can_post_case(uuid);
 drop function if exists civil_private.is_admin();
 drop function if exists civil_private.is_admin_actor(uuid);
-drop table if exists public.civil_direct_messages cascade;
-drop table if exists public.civil_case_messages cascade;
 drop table if exists civil_private.civil_invite_attempts cascade;
 drop table if exists civil_private.civil_invitations cascade;
 
@@ -117,9 +119,9 @@ $rb_fixture$;
 do $rb_role$ begin
  if exists (select 1 from pg_roles where rolname='civil_delivery') then
   if exists (select 1 from pg_roles where rolname='service_role') then
-   begin execute 'revoke civil_delivery from service_role'; exception when others then null; end;
+   execute 'revoke civil_delivery from service_role';
   end if;
-  begin execute 'drop role civil_delivery'; exception when others then null; end;
+  execute 'drop role civil_delivery';
  end if;
 end
 $rb_role$;

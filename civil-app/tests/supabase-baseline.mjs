@@ -96,12 +96,15 @@ async function main(){
  console.log('PASS CIVIL real Auth, server-owned roles, pending-user denial and profile activation');
  phase='realtime-subscribe';
  const events={owner:[],other:[]};
+ const system={owner:[],other:[]};
+ assert.equal(sql("select count(*) from pg_publication_tables where pubname='supabase_realtime' and schemaname='public' and tablename in ('civil_cases','civil_case_messages','civil_direct_messages')"),'3');
  async function subscribe(u,name){
   const session=(await check(u.c.auth.getSession())).session;
   assert.ok(session?.access_token);
   await u.c.realtime.setAuth(session.access_token);
   const ch=u.c.channel('civil-test-'+name+'-'+randomUUID());
   ch.on('postgres_changes',{event:'INSERT',schema:'public',table:'civil_cases'},p=>events[name].push(p.new.id));
+  ch.on('system',{},p=>{system[name].push(String(p?.status||''));});
   await new Promise((resolve,reject)=>{
    const timer=setTimeout(()=>reject(Error('Subscription timeout')),25000);
    ch.subscribe(status=>{
@@ -111,15 +114,14 @@ async function main(){
   });
  }
  await Promise.all([subscribe(owner,'owner'),subscribe(other,'other')]);
- phase='case-lifecycle-and-realtime';
+ phase='case-create-http';
  const created=await runtime.create({...input,expert:expert.id});
  assert.equal(created.state.status,'ready');
  const caseId=created.receipt;
  assert.ok(created.state.cases.some(x=>x.id===caseId&&x.revision===0));
  const controlId=await other.repo.createCase(input);
- await until(()=>events.owner.includes(caseId)&&events.other.includes(controlId));
- await sleep(2500);
- assert.ok(!events.other.includes(caseId)&&!events.owner.includes(controlId),'Cross-account realtime event');
+ console.log('PASS CIVIL actual HTTP case creation');
+ phase='case-lifecycle-http';
  assert.equal(await other.repo.getCase(caseId),null);
  assert.deepEqual(await other.repo.listEvents(caseId),[]);
  await assert.rejects(other.repo.perform(caseId,0,'cancel'),{code:'access_denied'});
@@ -131,7 +133,7 @@ async function main(){
  assert.equal(await expert.repo.perform(caseId,3,'start'),4);
  await runtime.refresh();const detail=await runtime.detail(caseId);
  assert.equal(detail.case.revision,4);assert.equal(detail.case.events.length,5);
- console.log('PASS CIVIL real JWT/PostgREST case lifecycle, revision rejection, runtime mapping and cross-account Realtime control');
+ console.log('PASS CIVIL real JWT/PostgREST case lifecycle, revision rejection and runtime mapping');
  phase='messaging-storage';
  await check(owner.c.from('civil_case_messages').insert({case_id:caseId,sender_id:owner.id,body:'Fixture message'}));
  assert.equal((await check(expert.c.from('civil_case_messages').select('id').eq('case_id',caseId))).length,1);
@@ -163,6 +165,14 @@ async function main(){
  await check(newSession.auth.signInWithPassword({email:other.email,password:freshPassword}));
  assert.equal((await createCivilRepository(newSession).loadAccess(other.id)).passwordReady,true);
  console.log('PASS CIVIL real local password recovery token and password replacement (no email sent)');
+ phase='realtime-event-delivery';
+ const ownerControl=await owner.repo.createCase({...input,title:'Realtime owner control'});
+ const otherControl=await other.repo.createCase({...input,title:'Realtime other control'});
+ try{await until(()=>events.owner.includes(ownerControl)&&events.other.includes(otherControl),45000);}
+ catch(e){console.error('Realtime diagnostic: owner='+events.owner.length+' other='+events.other.length+' system-owner='+system.owner.filter(s=>['ok','error','timeout'].includes(s)).join(',')+' system-other='+system.other.filter(s=>['ok','error','timeout'].includes(s)).join(','));throw e;}
+ await sleep(2500);
+ assert.ok(!events.other.includes(caseId)&&!events.owner.includes(controlId)&&!events.other.includes(ownerControl)&&!events.owner.includes(otherControl),'Cross-account realtime event');
+ console.log('PASS CIVIL actual Realtime event delivery and cross-account isolation');
  phase='complete';
  console.log('PASS CIVIL isolated Supabase baseline acceptance; production HOLD remains');
 }
