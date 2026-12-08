@@ -360,7 +360,8 @@ create table civil_private.civil_invitations (
 );
 create unique index civil_invitations_open_email_idx on civil_private.civil_invitations(email) where state='pending';
 create table civil_private.civil_invite_attempts (
- operation_id text primary key check (operation_id ~ '^[A-Za-z0-9_-]{1,120}$'),
+ operation_id text primary key default gen_random_uuid()::text
+  check (operation_id ~ '^[A-Za-z0-9_-]{1,120}$'),
  intent_id uuid not null references civil_private.civil_invitations(id),
  outcome text not null default 'pending' check (outcome in ('pending','accepted','unknown','rejected')),
  created_at timestamptz not null default now(),
