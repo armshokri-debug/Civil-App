@@ -30,3 +30,6 @@ Portable backup encryption/checksum code is extracted from a pinned Pure Functio
 
 ## CI environment reliability
 Run 47857156344 passed all 29 unit tests, including the four imported crypto tests, but exhausted its 12-minute browser step downloading Ubuntu OS packages before any browser acceptance test started. Use the official Playwright v1.58.2-noble image, matching the existing pinned client version, with preinstalled browser binaries and OS dependencies. Separate client/preflight and browser execution budgets; preserve all 16 browser configurations, the asset gate and deployment conditions. Container pull remains an external dependency; no browser test is skipped.
+
+## Checkpoint E — identity access boundary
+The pinned Pure Function recovery and invitation UI gating patterns are adapted into a provider-independent session gate and injected Supabase access adapter. Synthetic tests validate all three roles, server-verified identity, activation, errors and stale asynchronous requests. The demo remains isolated and unchanged; actual authentication is not yet enabled. See SHARED-PLATFORM-ADR.md.
