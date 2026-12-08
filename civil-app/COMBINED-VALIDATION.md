@@ -1,0 +1,12 @@
+# Combined validation candidate — NOT approved for deployment
+
+Common foundation: 9ec1f18b218d4da380e8aa8bfeb620ae220f1913
+ChatGPT checkpoint: 138d7a3f1a0a8e2a582eff55a2b53480c13ec2e7 (CI 48046302633: 63 functional tests, 16 browser configurations, encrypted PostgreSQL restore).
+GLM-5.3 checkpoint: c01ace2f331acf7e77d86a958735957a8b27db47 (CI 48049795207: disposable PostgreSQL expanded acceptance and browser build passed).
+The backend worker's historical branch name remains dev/civil-backend-deepseek. Exact backend blobs copied without edits into a separate test-only branch. No shared file overlap. No changes to either worker branch, foundation or main.
+
+## HOLD
+Passing synthetic tests does not establish a safe production Auth/API boundary. Prior review comment 7514799848 remains open: invitation expiry/token handling, verified email and activation context, server-only invitation operations, actual participant role checks and client-first direct messages, concurrent role revocation/terminal state, public definer exposure, real Supabase Auth/Storage/Realtime/HTTP testing. Concurrency fixture now executes and passes but remote connection uses postgres credentials; this is not least-privilege HTTP acceptance. Do not mount live users, send email, merge or deploy this candidate.
+
+## Purpose
+Validate that both packages coexist, all current tests pass, and the authenticated encrypted backup restore inventories the expanded schema rather than only the original six datasets. Further changes are integrated only from reviewed worker checkpoints. No production data or keys are used.

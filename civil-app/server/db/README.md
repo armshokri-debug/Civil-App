@@ -1,10 +1,25 @@
-# CIVIL independent database candidate
-This is a SQL proposal, not a deployed migration. It is intentionally applied only to the disposable PostgreSQL 17 CI service using a synthetic auth.uid() fixture. No Supabase project or Pure Function database is accessed. Full Supabase Auth, PostgREST, Storage, Realtime, session revocation, signup and activation provisioning, and concurrent transaction acceptance remain required before release.
+# CIVIL independent database foundation
 
-## Model
-Five tables: server-owned profiles, expert skills, cases, case members, append-only case events for ordinary users. Roles follow the existing client/expert/admin domain; no user metadata authorization. Profile self-read provides activation status; every case read checks current enabled and password_ready state. Explicit grants and RLS; no direct user mutations or public grants. Private security-definer functions with empty search path and current auth.uid() checks; public security-invoker wrappers only. Keep civil_private outside exposed API schemas. PostgreSQL row lock and expected revision reject stale writes. Case and event changes are in one transaction. Budget/quote values in toman as in demo. Team membership provisioning is server-only and not yet exposed. Direct inbox, durable email attempts, file uploads, migrations, backup/restore and a real sandbox are next gates. The demo remains isolated.
+SQL proposal for a fresh, disposable PostgreSQL/Supabase target only. Not a production migration. No Pure Function tables, data or credentials. The proposal is applied to the disposable PostgreSQL 17 CI service with a synthetic `auth.uid()` fixture (`tests/auth-fixture.sql`); no Supabase project or real user data is ever touched.
+
+## Scope
+
+Part 1 (pre-existing foundation, unchanged contract): `civil_profiles`, `civil_expert_skills`, `civil_cases`, `civil_case_members`, append-only `civil_case_events`; grants + RLS; `civil_private.can_read_case`, `create_case`, `case_action` behind `public.civil_case_create` / `public.civil_case_action` invoker wrappers.
+
+Part 2 (this work package, additive only):
+
+- `civil_case_messages` and `civil_direct_messages` — append-only thread messages with RLS (`can_post_case`, participant/self checks). Separate from the audit event log.
+- Identity: `civil_private.civil_handle_new_user` trigger provisions a `client` profile (`enabled=false`, `password_ready=false`) for every `auth.users` row; `public.civil_access()` returns exactly the caller's own profile in the session-gate contract (`id, role, enabled, passwordReady, displayName`); `public.civil_activate(token, name)` requires a completed Supabase Auth signup (non-empty `encrypted_password`), elevates the role only by consuming an admin invitation whose token the caller holds, and is single-use; `public.civil_admin_profile` manages roles/activation with self-lockout and last-admin guards.
+- Invitations: private `civil_invitations` (unique open email) and `civil_invite_attempts` (unique open operation id per intent). Admin RPCs `civil_invite_create/resolve/reserve/record/list/cancel`. Tokens and emails are never exposed through any public table; the token is only readable via the admin-only resolve adapter used by `server/core/invite-delivery.js`. Reservation is durable: the same pending intent returns the same operation id (one Idempotency-Key); a resolved (`accepted`) delivery is never re-sent; an ambiguous (`unknown`) delivery must be resolved first; only `rejected` permits a fresh attempt.
+- Realtime: `civil_cases`, `civil_case_messages`, `civil_direct_messages` are added to the `supabase_realtime` publication when it exists.
+- Storage: guarded `civil-media` private bucket (5 MB, image MIME only) with select/insert policies on `case/<case-uuid>/…` and `avatar/<profile-uuid>/…` paths, driven by the same RLS helpers.
 
 ## Acceptance
-CI tests anonymous permissions, self profile, disabled and pending access, cross-account isolation, assignment skill check, complete lifecycle including rework, stale revision rejection, one review and event count. This is not a real JWT/HTTP or simultaneous-write test. Do not apply to a live database. Before real Supabase integration use a fresh CIVIL-only stack, generate migration via CLI, run database advisors, exercise actual Auth and Data API, verify default grants/exposed schemas and storage/realtime, and review rollback. No production service role or passwords in PR workflow.
 
-References: Pure Function pinned main bb94d7e9e12c5a2cb88ca58b99af384f79ff5f81, supabase/migrations/20261025060500_pf2_core_schema.sql and supabase/qa/migrations/20261122_rls_missing_public_policies.sql; Supabase RLS and Securing your API docs. Changelog markdown inaccessible; proposal uses PostgreSQL primitives, not new Supabase API features.
+`tests/acceptance.sql` (run after `auth-fixture.sql` then `foundation.sql` in that order) validates anonymous grant denial, self-profile visibility, disabled/pending access, cross-account isolation, skill-checked assignment, the complete lifecycle with rework, stale-revision rejection, duplicate-review rejection, audit event counts, provisioning, activation (with and without password/token), invitation deduplication and outcome immutability, message isolation for case threads and direct conversations, concurrent stale-write rejection and recovery, and reservation durability under concurrent sessions (two backend processes via `dblink`, an extension available in the disposable image). This is still not a real JWT/HTTP, Storage-runtime, Realtime-delivery or rate-limit test. Do not apply to a live database with real data.
+
+Rollback: `proposals/rollback.sql` reverses both parts in dependency order.
+
+Before real Supabase integration: fresh CIVIL-only project, generate a migration via the CLI from this tested proposal, run database advisors, exercise real Auth/Data API/Storage/Realtime, review default grants and exposed schemas, then rehearse restore. See `server/backend/README.md` for API contracts and integration requirements.
+
+References: Pure Function pinned main bb94d7e9e12c5a2cb88ca58b99af384f79ff5f81 (deny-by-default RLS and negative-test patterns; email/invitation reliability contracts), Supabase RLS and Securing your API docs.
