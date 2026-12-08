@@ -43,6 +43,20 @@ def run():
     for kind, subject in (("CONFIRMATION","CIVIL email confirmation"),("RECOVERY","CIVIL password recovery")):
         require(env.get("GOTRUE_MAILER_SUBJECTS_"+kind) == subject,"auth-template-subject-"+kind.lower())
         target=urllib.parse.urlsplit(env.get("GOTRUE_MAILER_TEMPLATES_"+kind,""))
+        # Report only fixed categories, never raw environment or URL values.
+        host_class = ("expected-kong" if target.hostname in ("supabase_kong_"+project,"kong")
+                      else "loopback" if target.hostname in ("localhost","127.0.0.1")
+                      else "missing" if not target.hostname else "other")
+        path_class = ("email-html" if target.path.startswith("/email/") and target.path.endswith(".html")
+                      else "empty" if not target.path else "other")
+        print("Auth template route diagnostic:", kind,
+              "present="+str(bool(env.get("GOTRUE_MAILER_TEMPLATES_"+kind))),
+              "scheme="+("http" if target.scheme=="http" else "https" if target.scheme=="https" else "other"),
+              "host="+host_class,
+              "port="+(str(target.port) if target.port is not None else "default"),
+              "path="+path_class, "segments="+str(target.path.count("/")),
+              "userinfo="+str(bool(target.username or target.password)),
+              "query="+str(bool(target.query)), "fragment="+str(bool(target.fragment)), flush=True)
         # Check the actual internal route and exact template bytes, rather than
         # assuming a CLI-specific path or port. No external hosts or redirects.
         require(target.scheme=="http" and target.hostname in ("supabase_kong_"+project,"kong") and target.port in (None, 8000, 8088) and not target.username and not target.password and not target.query and not target.fragment and target.path.startswith("/email/") and target.path.count("/")==2 and target.path.endswith(".html"),"auth-template-route-"+kind.lower())
