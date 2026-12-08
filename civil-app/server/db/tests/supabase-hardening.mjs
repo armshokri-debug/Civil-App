@@ -16,6 +16,13 @@ import {createClient} from '@supabase/supabase-js';
 
 let phase='local-target-validation';
 const clients=[];
+// Keep psql stderr private; log only known SQLSTATE, file line and exit status.
+function diagnostic(e){
+ const stderr=String(e?.stderr||'');
+ const state=stderr.match(/ERROR:\s+([0-9A-Z]{5}):/)?.[1];
+ const line=stderr.match(/psql:[^\n]*?\.sql:(\d+):/)?.[1];
+ return [typeof e?.status==='number'?'exit='+e.status:null,state?'sqlstate='+state:null,line?'line='+line:null,/No such file or directory/.test(stderr)?'missing-sql-file':null].filter(Boolean).join(' ');
+}
 const safeCode=e=>typeof e?.code==='string'&&/^[A-Za-z0-9_]+$/.test(e.code)?e.code:'check-failed';
 const check=async operation=>{
  const response=await operation;
@@ -37,7 +44,7 @@ async function main(){
  const anon=value('ANON_KEY','anon_key','PUBLISHABLE_KEY','publishable_key');
  const secret=value('SERVICE_ROLE_KEY','service_role_key','SECRET_KEY','secret_key');
  assert.ok(anon&&secret&&anon!==secret);
- const sql=(q,args=[])=>execFileSync('psql',[db.href,'-X','-qAt','-v','ON_ERROR_STOP=1',...args,'-c',q],{encoding:'utf8',stdio:['ignore','pipe','pipe'],timeout:30000}).trim();
+ const sql=(q,args=[])=>execFileSync('psql',[db.href,'-X','-qAt','-v','ON_ERROR_STOP=1','-v','VERBOSITY=verbose',...args,'-c',q],{encoding:'utf8',stdio:['ignore','pipe','pipe'],timeout:30000}).trim();
  const localFetch=(input,init)=>{
   const target=new URL(typeof input==='string'?input:input instanceof URL?input.href:input.url);
   if(target.origin!==url.origin)throw Error('Non-local API request blocked');
@@ -49,9 +56,9 @@ async function main(){
  };
  const admin=client(secret),guest=client(anon);
  const access=async c=>(await check(c.rpc('civil_access')))[0];
- const proposal=fileURLToPath(new URL('../server/db/proposals/foundation.sql',import.meta.url));
+ const proposal=fileURLToPath(new URL('../proposals/foundation.sql',import.meta.url));
  const applyProposal=()=>{
-  execFileSync('psql',[db.href,'-X','-q','-v','ON_ERROR_STOP=1','-f',proposal],{stdio:['ignore','pipe','pipe'],timeout:60000});
+  execFileSync('psql',[db.href,'-X','-q','-v','ON_ERROR_STOP=1','-v','VERBOSITY=verbose','-f',proposal],{stdio:['ignore','pipe','pipe'],timeout:60000});
   sql("notify pgrst, 'reload schema'");
  };
  phase='install-reviewed-proposal';
@@ -143,7 +150,7 @@ async function main(){
  phase='rollback-safety';
  await check(admin.storage.from('civil-media').remove(['avatar/'+owner.id+'/me.png']));
  assert.equal(sql("select count(*) from storage.objects where bucket_id='civil-media'"),'0');
- execFileSync('psql',[db.href,'-X','-q','-v','ON_ERROR_STOP=1','-f',fileURLToPath(new URL('../server/db/proposals/rollback.sql',import.meta.url))],{stdio:['ignore','pipe','pipe'],timeout:60000});
+ execFileSync('psql',[db.href,'-X','-q','-v','ON_ERROR_STOP=1','-v','VERBOSITY=verbose','-f',fileURLToPath(new URL('../proposals/rollback.sql',import.meta.url))],{stdio:['ignore','pipe','pipe'],timeout:60000});
  assert.equal(sql("select (to_regclass('public.civil_profiles') is null and to_regclass('auth.users') is not null and to_regclass('storage.objects') is not null)::text"),'true');
  assert.equal(sql("select ((select count(*) from auth.users)>0)::text"),'true');
  applyProposal();
@@ -156,7 +163,7 @@ async function main(){
  console.log('PASS CIVIL isolated Supabase hardening acceptance; production HOLD remains');
 }
 try{await main();}
-catch(e){console.error('FAIL CIVIL isolated Supabase hardening: phase='+phase+' code='+safeCode(e));process.exitCode=1;}
+catch(e){console.error('FAIL CIVIL isolated Supabase hardening: phase='+phase+' code='+safeCode(e)+' '+diagnostic(e));process.exitCode=1;}
 finally{
  for(const c of clients){try{await c.removeAllChannels();c.realtime.disconnect();}catch{}}
 }
