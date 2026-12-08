@@ -1,0 +1,78 @@
+name: CIVIL isolated Supabase baseline
+on:
+  pull_request:
+    branches: [dev/civil-foundation]
+    paths:
+      - '.github/workflows/civil-isolated-supabase.yml'
+      - 'civil-app/server/db/**'
+      - 'civil-app/tests/supabase-baseline.mjs'
+      - 'civil-app/src/lib/cloud/**'
+      - 'civil-app/src/lib/auth/**'
+      - 'civil-app/package-lock.json'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: civil-supabase-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  isolated:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'dev/civil-combined-validation'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: civil-app/package-lock.json
+      - name: Install locked dependencies and check test syntax
+        working-directory: civil-app
+        run: |
+          npm ci
+          node --check tests/supabase-baseline.mjs
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 3.2.0
+      - name: Initialize fresh unlinked CIVIL-only Supabase
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          dir="$(mktemp -d "$RUNNER_TEMP/civil-local-XXXXXX")"
+          echo "CIVIL_LOCAL_DIR=$dir" >> "$GITHUB_ENV"
+          echo "CIVIL_LOCAL_STATUS=$dir/status.json" >> "$GITHUB_ENV"
+          cd "$dir"
+          supabase --version
+          supabase init --help >/dev/null
+          supabase init
+          test ! -d supabase/migrations || test -z "$(find supabase/migrations -name '*.sql' -print -quit)"
+          supabase start --help >/dev/null
+          supabase status --help >/dev/null
+          if ! supabase start > "$dir/start.log" 2>&1; then
+            echo 'FAIL: isolated Supabase startup (private log not published)'
+            exit 1
+          fi
+          supabase status -o json > "$dir/status.json"
+          chmod 600 "$dir/status.json"
+          echo 'PASS: fresh local Supabase started; no linked project'
+      - name: Exercise actual CIVIL Auth, JWT, PostgREST, Storage and Realtime
+        working-directory: civil-app
+        env:
+          CIVIL_LOCAL_ONLY: '1'
+        run: |
+          command -v psql >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends postgresql-client; }
+          node tests/supabase-baseline.mjs
+      - name: Destroy disposable stack and temporary credentials
+        if: always()
+        shell: bash
+        run: |
+          set -eu
+          if [[ -n "${CIVIL_LOCAL_DIR:-}" && "$CIVIL_LOCAL_DIR" == "$RUNNER_TEMP"/civil-local-* && -d "$CIVIL_LOCAL_DIR" ]]; then
+            (cd "$CIVIL_LOCAL_DIR" && supabase stop --help >/dev/null && supabase stop --no-backup > cleanup.log 2>&1)
+            rm -rf "$CIVIL_LOCAL_DIR"
+          fi
+          echo 'PASS: no production connections, real email or deployment'

@@ -1,0 +1,174 @@
+// Disposable CI only. No real accounts, email, linked project or production keys.
+// Reuse the locked Supabase SDK and the actual CIVIL repository/runtime.
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {execFileSync} from 'node:child_process';
+import {randomUUID,randomBytes} from 'node:crypto';
+import {fileURLToPath} from 'node:url';
+import {createClient} from '@supabase/supabase-js';
+import {createCivilRepository} from '../src/lib/cloud/repository.js';
+import {createCivilCloudRuntime} from '../src/lib/cloud/runtime.js';
+import {createAuthMarkers} from '../src/lib/auth/markers.js';
+
+let phase='local-target-validation';
+const clients=[],runtimes=[];
+const safeCode=e=>typeof e?.code==='string'&&/^[A-Za-z0-9_]+$/.test(e.code)?e.code:'check-failed';
+const check=async operation=>{
+ const response=await operation;
+ if(response?.error||!response){const e=new Error('Local API request failed');e.code=safeCode(response?.error);throw e;}
+ return response.data;
+};
+const denied=async operation=>{const r=await operation;assert.ok(r?.error,'Unauthorized request succeeded');};
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+async function until(predicate,ms=20000){
+ const deadline=Date.now()+ms;
+ while(Date.now()<deadline){if(predicate())return;await sleep(100);}
+ throw Error('Timed out waiting for expected event');
+}
+async function main(){
+ assert.equal(process.env.GITHUB_ACTIONS,'true');
+ assert.equal(process.env.CIVIL_LOCAL_ONLY,'1');
+ const status=JSON.parse(readFileSync(process.env.CIVIL_LOCAL_STATUS,'utf8'));
+ const value=(...keys)=>keys.map(k=>status[k]).find(x=>typeof x==='string'&&x.length);
+ const url=new URL(value('API_URL','api_url')),db=new URL(value('DB_URL','db_url'));
+ const isLocal=u=>['127.0.0.1','localhost'].includes(u.hostname);
+ assert.ok(isLocal(url)&&isLocal(db)&&['http:','https:'].includes(url.protocol)&&['postgres:','postgresql:'].includes(db.protocol));
+ assert.ok(!url.username&&!url.password&&!url.search&&!url.hash&&url.port&&db.port);
+ assert.equal(db.pathname,'/postgres');
+ const anon=value('ANON_KEY','anon_key','PUBLISHABLE_KEY','publishable_key');
+ const secret=value('SERVICE_ROLE_KEY','service_role_key','SECRET_KEY','secret_key');
+ assert.ok(anon&&secret&&anon!==secret);
+ const sql=(q,args=[])=>execFileSync('psql',[db.href,'-X','-qAt','-v','ON_ERROR_STOP=1',...args,'-c',q],{encoding:'utf8',stdio:['ignore','pipe','pipe'],timeout:30000}).trim();
+ const localFetch=(input,init)=>{
+  const target=new URL(typeof input==='string'?input:input instanceof URL?input.href:input.url);
+  if(target.origin!==url.origin)throw Error('Non-local API request blocked');
+  return fetch(input,{...init,redirect:'error',signal:init?.signal||AbortSignal.timeout(30000)});
+ };
+ const client=key=>{
+  const c=createClient(url.origin,key,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false},global:{fetch:localFetch}});
+  clients.push(c);return c;
+ };
+ const admin=client(secret),guest=client(anon);
+ phase='install-reviewed-proposal';
+ assert.equal(sql("select (to_regclass('public.civil_profiles') is null and to_regclass('auth.users') is not null and to_regclass('storage.objects') is not null and exists(select 1 from pg_publication where pubname='supabase_realtime'))::text"),'true');
+ const proposal=fileURLToPath(new URL('../server/db/proposals/foundation.sql',import.meta.url));
+ execFileSync('psql',[db.href,'-X','-q','-v','ON_ERROR_STOP=1','-f',proposal],{stdio:['ignore','pipe','pipe'],timeout:60000});
+ sql("notify pgrst, 'reload schema'");
+ // Await read-only schema availability; do not retry mutations.
+ let ready=false;
+ for(let i=0;i<30;i++){
+  const r=await guest.from('civil_profiles').select('id').limit(1);
+  if(r.error?.code==='42501'||r.status===401||r.status===403){ready=true;break;}
+  if(!r.error)throw Error('Anonymous profile access granted');
+  await sleep(500);
+ }
+ assert.ok(ready,'Data API schema reload or anonymous denial not confirmed');
+ console.log('PASS CIVIL actual local schema installation and anonymous denial');
+ phase='auth-and-profile';
+ async function user(name){
+  const email='civil-'+name+'-'+randomUUID()+'@example.test';
+  const password='SyntheticOnly!'+randomBytes(18).toString('hex');
+  const made=await check(admin.auth.admin.createUser({email,password,email_confirm:true,user_metadata:{display_name:name,role:'admin'}}));
+  const c=client(anon);
+  await check(c.auth.signInWithPassword({email,password}));
+  assert.equal((await check(c.auth.getUser())).user.id,made.user.id);
+  const repo=createCivilRepository(c);
+  const profile=await repo.loadAccess(made.user.id);
+  assert.equal(profile.role,'client');assert.equal(profile.enabled,false);assert.equal(profile.passwordReady,false);
+  const u={c,repo,id:made.user.id,email,password};
+  assert.match(u.id,/^[a-f0-9-]{36}$/);
+  return u;
+ }
+ const owner=await user('owner'),other=await user('other'),expert=await user('expert');
+ const pending=await user('pending');
+ const input={kind:'project',category:'electric',title:'Synthetic case',description:'Synthetic electrical fixture',address:'Synthetic location',budget:100};
+ await assert.rejects(pending.repo.createCase(input),{code:'access_denied'});
+ await denied(owner.c.from('civil_profiles').update({role:'admin',enabled:true}).eq('id',owner.id));
+ for(const u of [owner,other]){
+  assert.equal(await check(u.c.rpc('civil_activate',{p_token:null,p_name:'Fixture client'})),'client');
+  assert.equal((await u.repo.loadAccess(u.id)).passwordReady,true);
+ }
+ // Test-only provisioning of the specialist. Invitation hardening is a separate
+ // release blocker; this is not evidence that real specialist invitations work.
+ sql("update public.civil_profiles set role='expert',enabled=true,password_ready=true where id='"+expert.id+"'::uuid; insert into public.civil_expert_skills(expert_id,category) values('"+expert.id+"'::uuid,'electric')");
+ const runtime=createCivilCloudRuntime({client:owner.c,markers:createAuthMarkers(null,null)});
+ runtimes.push(runtime);await runtime.start('client');assert.equal(runtime.state.status,'ready');
+ console.log('PASS CIVIL real Auth, server-owned roles, pending-user denial and profile activation');
+ phase='realtime-subscribe';
+ const events={owner:[],other:[]};
+ async function subscribe(u,name){
+  const session=(await check(u.c.auth.getSession())).session;
+  assert.ok(session?.access_token);
+  await u.c.realtime.setAuth(session.access_token);
+  const ch=u.c.channel('civil-test-'+name+'-'+randomUUID());
+  ch.on('postgres_changes',{event:'INSERT',schema:'public',table:'civil_cases'},p=>events[name].push(p.new.id));
+  await new Promise((resolve,reject)=>{
+   const timer=setTimeout(()=>reject(Error('Subscription timeout')),25000);
+   ch.subscribe(status=>{
+    if(status==='SUBSCRIBED'){clearTimeout(timer);resolve();}
+    else if(['CHANNEL_ERROR','TIMED_OUT','CLOSED'].includes(status)){clearTimeout(timer);reject(Error('Subscription failed'));}
+   });
+  });
+ }
+ await Promise.all([subscribe(owner,'owner'),subscribe(other,'other')]);
+ phase='case-lifecycle-and-realtime';
+ const created=await runtime.create({...input,expert:expert.id});
+ assert.equal(created.state.status,'ready');
+ const caseId=created.receipt;
+ assert.ok(created.state.cases.some(x=>x.id===caseId&&x.revision===0));
+ const controlId=await other.repo.createCase(input);
+ await until(()=>events.owner.includes(caseId)&&events.other.includes(controlId));
+ await sleep(2500);
+ assert.ok(!events.other.includes(caseId)&&!events.owner.includes(controlId),'Cross-account realtime event');
+ assert.equal(await other.repo.getCase(caseId),null);
+ assert.deepEqual(await other.repo.listEvents(caseId),[]);
+ await assert.rejects(other.repo.perform(caseId,0,'cancel'),{code:'access_denied'});
+ await assert.rejects(owner.repo.perform(caseId,0,'accept'),{code:'access_denied'});
+ assert.equal(await expert.repo.perform(caseId,0,'accept'),1);
+ await assert.rejects(expert.repo.perform(caseId,0,'quote',{amount:200}),{code:'stale_revision'});
+ assert.equal(await expert.repo.perform(caseId,1,'quote',{amount:200}),2);
+ assert.equal(await owner.repo.perform(caseId,2,'approve'),3);
+ assert.equal(await expert.repo.perform(caseId,3,'start'),4);
+ await runtime.refresh();const detail=await runtime.detail(caseId);
+ assert.equal(detail.case.revision,4);assert.equal(detail.case.events.length,5);
+ console.log('PASS CIVIL real JWT/PostgREST case lifecycle, revision rejection, runtime mapping and cross-account Realtime control');
+ phase='messaging-storage';
+ await check(owner.c.from('civil_case_messages').insert({case_id:caseId,sender_id:owner.id,body:'Fixture message'}));
+ assert.equal((await check(expert.c.from('civil_case_messages').select('id').eq('case_id',caseId))).length,1);
+ assert.deepEqual(await check(other.c.from('civil_case_messages').select('id').eq('case_id',caseId)),[]);
+ await denied(other.c.from('civil_case_messages').insert({case_id:caseId,sender_id:other.id,body:'Unauthorized'}));
+ const image=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jLmcAAAAASUVORK5CYII=','base64');
+ const object='case/'+caseId+'/fixture.png';
+ await check(owner.c.storage.from('civil-media').upload(object,image,{contentType:'image/png',upsert:false}));
+ const loaded=await check(expert.c.storage.from('civil-media').download(object));
+ assert.deepEqual(Buffer.from(await loaded.arrayBuffer()),image);
+ await denied(other.c.storage.from('civil-media').download(object));
+ await denied(guest.storage.from('civil-media').download(object));
+ await denied(other.c.storage.from('civil-media').upload('case/'+caseId+'/foreign.png',image,{contentType:'image/png',upsert:false}));
+ console.log('PASS CIVIL authenticated case messages and private Storage owner/participant isolation');
+ phase='auth-recovery';
+ // Auth admin generates a real local recovery token without sending an email.
+ // This checks provider recovery only; production mail/UI and activation
+ // invitation binding remain independent security gates.
+ const recovery=client(anon),freshPassword='SyntheticReset!'+randomBytes(18).toString('hex');
+ const link=await check(admin.auth.admin.generateLink({type:'recovery',email:other.email}));
+ const token=link.properties?.hashed_token;
+ assert.ok(typeof token==='string'&&token.length>0);
+ await check(recovery.auth.verifyOtp({type:'recovery',token_hash:token}));
+ assert.equal((await check(recovery.auth.getUser())).user.id,other.id);
+ await check(recovery.auth.updateUser({password:freshPassword}));
+ await check(recovery.auth.signOut({scope:'local'}));
+ const newSession=client(anon);
+ await denied(newSession.auth.signInWithPassword({email:other.email,password:other.password}));
+ await check(newSession.auth.signInWithPassword({email:other.email,password:freshPassword}));
+ assert.equal((await createCivilRepository(newSession).loadAccess(other.id)).passwordReady,true);
+ console.log('PASS CIVIL real local password recovery token and password replacement (no email sent)');
+ phase='complete';
+ console.log('PASS CIVIL isolated Supabase baseline acceptance; production HOLD remains');
+}
+try{await main();}
+catch(e){console.error('FAIL CIVIL isolated Supabase baseline: phase='+phase+' code='+safeCode(e));process.exitCode=1;}
+finally{
+ for(const r of runtimes)r.dispose();
+ for(const c of clients){try{await c.removeAllChannels();c.realtime.disconnect();}catch{}}
+}
