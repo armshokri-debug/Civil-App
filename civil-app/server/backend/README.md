@@ -1,72 +1,77 @@
-# CIVIL backend work package — API contracts, migration and integration
+# CIVIL backend hardening package — contracts, migration and integration
 
-Branch: `dev/civil-backend-deepseek`, checkpoint `9ec1f18b218d4da380e8aa8bfeb620ae220f1913`.
-Scope of this package: `civil-app/server/db/**` and `civil-app/server/backend/**` only. No frontend, workflow, dependency, email-transport, backup or Pure Function change. All SQL is tested against the disposable PostgreSQL 17 fixture; nothing is applied to any live project.
+Branch: `dev/civil-backend-deepseek`. Scope: `civil-app/server/db/**` and `civil-app/server/backend/**` only. No frontend, workflow, dependency, email-transport, backup or Pure Function change. SQL is validated against the disposable PostgreSQL 17 fixture; the local-Supabase complement is provided but its workflow step is owned by the supervising architect.
 
 ## 1. Capabilities delivered
 
-1. Foundation review — Part 1 (`proposals/foundation.sql` first half) was re-validated line by line; its transition graph matches `src/lib/cases.js` exactly (assign/accept/decline/quote/approve/revise/start/report/submit/confirm/rework/cancel/review/message). No contract change was required.
-2. Completed schema — case-thread messages, direct conversations, identity provisioning/activation, admin profile control, durable invitation reservations, guarded Realtime publication and private Storage policies, all additive in the second half of `proposals/foundation.sql`.
-3. Server-authoritative permissions — no direct table mutation for any role; every lifecycle write goes through row-locked, revision-checked RPCs; authorization derives only from `auth.uid()` plus server-owned `civil_profiles`.
-4. Authentication surface — Supabase Auth owns sign-in, signup, invite links, password set and recovery; the database enforces what Auth cannot: server-owned profiles, activation state, role elevation only via invitation token, enabled verification for specialists.
-5. Acceptance tests — `db/tests/acceptance.sql` covers isolation, escalation prevention, lifecycle, stale-revision rejection and recovery, message isolation, invitation deduplication and reservation durability under concurrent sessions.
+1. Foundation review — Part 1 transition graph still matches `src/lib/cases.js` exactly; no case RPC signature changed.
+2. Server-owned identity: provisioning trigger, `civil_access` contract with `approvalState`, verified-email activation, single-use invitation binding, administrator approval of experts.
+3. Invitation delivery behind a genuinely server-only role (`civil_delivery`; `service_role` member), with durable operation ids, payload binding, expiry, cancellation and immutable outcomes.
+4. Administrator lifecycle serialized by advisory lock: no self-modification, no unactivated-account escalation, no last-admin lockout.
+5. Append-only messaging with server timestamps and a case-closure guard; direct conversations enforce the existing client-first/expert-reply/admin-read-only contract.
+6. Private Storage policies with strict single-segment paths, and Realtime publication membership.
+7. Explicit grants everywhere; `anon` holds no table or function privilege; `authenticated` holds no UPDATE/DELETE; all public functions are invoker.
+8. Acceptance tests run every authorization claim under `SET ROLE authenticated`/`civil_delivery`, including real concurrent sessions over `dblink`.
+9. Rollback that reverses both parts without touching a real project's auth, storage or publication.
 
-## 2. API contracts (PostgREST RPC + tables)
+## 2. API contracts (PostgREST RPC)
 
-Error codes (stable contract): `42501` not authorized · `22023` invalid input · `23505` duplicate · `55000` wrong state · `40001` stale revision. All RPCs are `security definer` with `search_path=''`, exposed via `public.*` invoker wrappers only; `civil_private` must stay outside PostgREST exposed schemas.
+Stable error codes: `42501` not authorized · `22023` invalid input/unknown intent · `23505` duplicate · `55000` wrong state · `40001` stale revision.
 
-| Contract | Signature | Caller | Behaviour / errors |
+| Contract | Signature | Caller | Behaviour |
 |---|---|---|---|
-| `civil_case_create` | `(kind,category,title,description,address[,date,budget,expert]) → uuid` | authenticated client | Verified client, enabled+activated. Expert must have the category skill. Existing contract, unchanged. |
-| `civil_case_action` | `(case,revision,action[,expert,amount,note,rating]) → integer` (new revision) | participants per matrix | Row lock + expected `revision`; stale → `40001`. Actions match `src/lib/cases.js`. Existing contract, unchanged. |
-| `civil_access` | `() → table("id","role","enabled","passwordReady","displayName")` | authenticated | Exactly the caller's own server-owned profile; feeds `src/lib/auth/session-gate.js` `loadAccess` verbatim (camelCase columns, no adapter mapping needed). |
-| `civil_activate` | `([token uuid, name text]) → role text` | authenticated | Requires non-empty `auth.users.encrypted_password`; pending profile only; consumes an admin invitation (token required when one is pending); clients auto-enable, experts stay disabled pending admin verification. |
-| `civil_admin_profile` | `(user[,role,enabled,name]) → void` | admin | Self-modification and last-admin demotion/disable forbidden (`55000`). |
-| `civil_invite_create` | `(email,role[,name]) → intent uuid` | admin | Roles `client`/`expert` only; dedupes against pending invitations and existing accounts (`23505`). |
-| `civil_invite_resolve` | `(intent) → ("id","actorId","state","email","token","name")` | admin | `resolveAuthorizedIntent` adapter for `server/core/invite-delivery.js`; the only surface that exposes the token. |
-| `civil_invite_reserve` | `(intent) → operation_id text` | admin | Durable: same pending intent ⇒ same operation id (matches `^[A-Za-z0-9_-]{1,120}$`, compatible with the delivery core's `civil.invite.<op>` Idempotency-Key). Concurrent reservations serialized by intent row lock. `accepted` outcomes are never re-sent; `unknown` must be resolved first; `rejected` permits one fresh attempt. |
-| `civil_invite_record` | `(operation_id, outcome) → void` | admin | `pending→accepted/unknown/rejected`, `unknown→accepted/rejected`; terminal states immutable (`55000`). |
-| `civil_invite_list` | `() → ("id","email","role","name","state","createdAt")` | admin | Never includes the token. |
-| `civil_invite_cancel` | `(intent) → void` | admin | Pending → cancelled. |
+| `civil_case_create` | `(kind,category,title,description,address[,date,budget,expert]) → uuid` | authenticated client | Unchanged. Skill-checked expert. |
+| `civil_case_action` | `(case,revision,action[,expert,amount,note,rating]) → integer` | participants | Unchanged. Row lock + expected revision; stale → `40001`. |
+| `civil_access` | `() → ("id","role","enabled","passwordReady","displayName","approvalState")` | authenticated | **Additive**: `approvalState`. Feeds `session-gate.js` unchanged; it ignores the extra key. |
+| `civil_activate` | `([token uuid, name text]) → role text` | authenticated | Requires completed password **and** verified email. Client self-activation allowed; expert/admin roles only through an unexpired pending invitation whose token matches the caller's verified address. Single use. Expired/cancelled token → `55000`; foreign token → `22023`. |
+| `civil_admin_profile` | `(user[,role,enabled,name]) → void` | admin | Advisory lock; self-modification refused; unactivated accounts cannot change role or be enabled; last active administrator cannot be demoted/disabled. |
+| `civil_admin_users` | `() → ("id","email","role","enabled","passwordReady","displayName","approvalState")` | admin | **New.** Oversight list including `pending_activation`/`awaiting_approval`. |
+| `civil_expert_directory` | `() → ("id","displayName","skills")` | authenticated active user | **New.** Enabled+activated experts only; no email. |
+| `civil_invite_create` | `(email,role[,name]) → intent uuid` | admin | Roles `client`/`expert`; sweeps expired intents; dedupes pending email and existing accounts (`23505`). |
+| `civil_invite_list` | `() → ("id","email","role","name","state","createdAt","expiresAt")` | admin | Never includes the token. |
+| `civil_invite_cancel` | `(intent) → void` | admin | Pending → cancelled; expired → `55000`. |
+| `civil_invite_resolve` | `(actor uuid, intent uuid) → ("id","actorId","state","email","token","name")` | **`civil_delivery` only** | **Breaking**: two arguments, server-only. The only surface returning the token. |
+| `civil_invite_reserve` | `(actor uuid, intent uuid) → operation_id text` | **`civil_delivery` only** | **Breaking**: two arguments, server-only. Same pending intent ⇒ same id; changed payload → `55000`; `accepted`/`unknown` not retryable; `rejected` permits one fresh attempt. |
+| `civil_invite_record` | `(actor uuid, operation, outcome) → void` | **`civil_delivery` only** | **Breaking**: three arguments, server-only. `pending→accepted/unknown/rejected`, `unknown→accepted/rejected`; terminal immutable. |
 
-Tables readable by `authenticated` (RLS, no UPDATE/DELETE grants): `civil_case_messages` (participant select; insert `sender_id=auth.uid()` + `can_post_case`, blocked on `done`/`cancelled`), `civil_direct_messages` (participant select + admin; insert self-authored participant messages), plus the Part 1 tables.
+Tables readable by `authenticated` (RLS, no UPDATE/DELETE grants): the Part 1 tables, `civil_case_messages` (participant select; insert `sender_id=auth.uid()` and an open case), `civil_direct_messages` (participant select/admin read; client-first insert rules). `civil_invitations`/`civil_invite_attempts` live in `civil_private` and are unreadable by browser roles.
 
 ## 3. Storage and Realtime contracts
 
-- Bucket `civil-media`, private, ≤5 MB, `image/jpeg|png|webp` only, paths `case/<case-uuid>/<file>` and `avatar/<profile-uuid>/<file>`. Select: case participants/admin or own avatar. Insert: same, but case uploads additionally require an active case status. No user UPDATE/DELETE (service role for maintenance).
-- Realtime: three tables added to `supabase_realtime` when the publication exists. Payload authorization requires RLS-aware subscription (the Supabase JS client with an authenticated session; WALRUS-style filtered replication). The guarded section is idempotent for re-application.
+- Bucket `civil-media`: private, ≤5 MB, `image/jpeg|png|webp`. Paths `case/<uuid>/<file>` and `avatar/<uuid>/<file>`, single segment only. Select: case participants/admin or own avatar. Insert: same, case uploads require an open case, avatars require an active profile. No user UPDATE/DELETE.
+- Realtime: three tables added to `supabase_realtime` when it exists. Payload filtering relies on RLS-aware replication; verified only on a real stack.
 
-## 4. Migration instructions (fresh CIVIL-only project)
+## 4. Integration wiring for the supervising architect
 
-1. Create a fresh Supabase project; never reuse Pure Function or any production project.
-2. Disable public sign-up unless self-registration is wanted (provisioning then creates a pending `client`; activation still requires an admin-approved path for experts).
-3. Apply `db/tests/auth-fixture.sql` **never** — it is the disposable fixture only. For a real project apply `proposals/foundation.sql` as one migration (its guarded sections self-activate: Storage bucket + policies, Realtime publication). Generate a CLI migration from it (`supabase db diff`) if a migration file is required for review.
-4. Run the Supabase database advisors (RLS, function search path, performance) and confirm: `civil_private` not in exposed schemas; anon has no table or RPC privileges; Storage policies visible in dashboard.
-5. Configure SMTP/Resend sender and verified domain outside this package (ChatGPT owns transport wiring via `server/core/email-core.js`).
+Adapters keep their existing signatures; the closure binds the verified server actor and uses the **service key**:
 
-## 5. Rollback
+- `resolveAuthorizedIntent: (actorId,intentId) => rpc('civil_invite_resolve',{p_actor:actorId,p_intent:intentId})`
+- `reserveAttempt: (actorId,intentId) => rpc('civil_invite_reserve',{p_actor:actorId,p_intent:intentId}).then(id=>({ok:true,operationId:id}))`
+- `recordOutcome: (operationId,outcome) => rpc('civil_invite_record',{p_actor:actorId,p_operation:operationId,p_outcome:outcome})`
+- `sendMail`: unchanged `email-core.js`; `Idempotency-Key = 'civil.invite.'+operationId`.
+- Access loader: pass the `civil_access` row directly to `createSupabaseAccessGate({client,loadAccess})`; `approvalState` may drive a Persian waiting screen.
+- Activation UI: after Supabase password completion, call `civil_activate(token, displayName)` with the `invite` token carried from the email link. Recovery links never call the database; `password_ready` is untouched.
+- Invitation orchestration must run in a server context holding the service key. A browser administrator JWT is refused by privilege and must never be given the service key.
 
-`proposals/rollback.sql` reverses both parts in dependency order (trigger → RPCs → message tables → invitation tables → guarded Realtime/Storage → Part 1 lifecycle → private schema → test fixture roles). Run only on a disposable target, or on a real project after an approved retention decision; case history in `civil_case_events` is destroyed by the Part 1 rollback.
+## 5. Breaking changes (documented, implemented only inside this scope)
 
-## 6. Test evidence and how to reproduce
+1. `civil_invite_resolve/reserve/record` are no longer browser-callable and take `p_actor`.
+2. `civil_access` returns an extra `approvalState` column (backwards compatible for existing readers).
+3. Activation now requires verified email; an unconfirmed signup cannot activate.
+4. Invitation state gains `expired`; pending intents expire after 14 days.
 
-CI (workflow `pages.yml`, job `database`): `auth-fixture.sql` → `foundation.sql` → `acceptance.sql` against `postgres:17`, `ON_ERROR_STOP=1`. The concurrency and reservation-durability sections use `dblink` over `host=127.0.0.1 dbname=civil_fixture user=postgres password=civil-ci-fixture-only` (the service container's own credentials); they fail loudly, never skip, if the extension or connection is unavailable. Locally: `docker run -e POSTGRES_PASSWORD=civil-ci-fixture-only -e POSTGRES_DB=civil_fixture postgres:17` then pipe the three files in the same order. See the consolidated report for the actual run link and result.
+## 6. Migration and rollback
 
-## 7. Wiring requirements for the supervising architect (ChatGPT)
+Apply `db/proposals/foundation.sql` to a fresh CIVIL-only project, disable Auth auto-confirm, regenerate a CLI migration, run advisors. Existing `auth.users` rows are **not** backfilled by the trigger. `db/proposals/rollback.sql` reverses both parts; its auth/storage/publication teardown is guarded by the fixture marker and never runs on a real project.
 
-1. Frontend access loader: call RPC `civil_access` and pass the row directly to `createSupabaseAccessGate({client, loadAccess})`; no field mapping needed.
-2. Activation flow: the invite link (`server/core/auth-email.js`, kind `invite`) must carry the token into the app; the UI calls `civil_activate(token, displayName)` after Supabase Auth password completion. Recovery links (kind `reset`) require no database call; `password_ready` is untouched by recovery.
-3. Invitation delivery orchestration: bind `invite-delivery.js` adapters — `resolveAuthorizedIntent` → RPC `civil_invite_resolve`, `reserveAttempt` → RPC `civil_invite_reserve`, `sendMail` → `email-core.js sendEmailWith`, `recordOutcome` → RPC `civil_invite_record`. The orchestration must run in a server context with an admin/service identity; no browser may call `civil_invite_resolve`.
-4. Message rendering: read `civil_case_messages` and `civil_direct_messages` via PostgREST with the authenticated session; subscribe via the Realtime channel for the three published tables. The demo inbox in `src/lib/*` remains untouched and separate.
-5. File ownership boundary respected: I did not modify `pages.yml`. If the `database` job needs extra files (it does not — Part 2 lives inside the already-listed `foundation.sql` and `acceptance.sql`), document it there.
+## 7. Test evidence
 
-## 8. Proposed (not implemented) breaking changes
+- `db/tests/acceptance.sql` (disposable PostgreSQL 17; runs in the existing `database` CI job): grants, RLS, lifecycle, verified-email activation, invitation security, messaging rules, storage policy expressions, and authenticated-role concurrency. Exact run link and result are reported on PR #3.
+- `db/tests/rollback-check.sql`: rollback assertions; requires the documented extra CI step.
+- `db/tests/supabase-hardening.mjs`: real local Supabase Auth/JWT/PostgREST/Storage and rollback; requires the documented isolated-job step. **Not executed in this environment.**
 
-- `civil_case_action('message')` writes to the audit event log; the dedicated `civil_case_messages` table is now the messaging surface. Proposed later deprecation of the `'message'` action after frontend migration. No signature change proposed elsewhere.
-- None of the existing RPC signatures changed.
+## 8. Security findings and remaining blockers
 
-## 9. Security findings from this package
+Verified in the disposable suite: no browser role can execute delivery functions or assume `civil_delivery`; tokens never leave the private schema except through the server boundary; activation requires verified email plus a bound, unexpired, single-use token; cancelled/expired tokens cannot elevate; invitation payloads are bound to their operation id; message senders cannot be forged, timestamps are server-set and closed cases reject writes; admin races cannot leave zero active administrators; storage paths cannot traverse.
 
-- Verified: no anon grant on any table or RPC; no authenticated UPDATE/DELETE on business tables; no token/email exposure outside the admin resolve RPC; role elevation requires invitation token possession; stale writes and duplicate reviews rejected; disabled/deactivated profiles lose all visibility immediately.
-- Accepted risks for the next gate: rate limiting (invitation creation, activation attempts) must come from the API/edge layer, not this schema; Storage MIME/size limits are enforced at bucket level and must be verified at runtime; Realtime payload filtering must be verified with real subscriptions; email enumeration is not possible through these RPCs (all admin-only).
-- Not yet proven (explicitly out of scope here): real JWT/HTTP behavior of PostgREST, service-role orchestration, backups/restore drill, adviser run on a real project, delivery through a real mail provider.
+Open blockers (not claimed as resolved): rate limiting must come from the API/edge layer; real PostgREST/Storage/Realtime/Auth behaviour and rollback execution are pending the two CI steps above; bucket MIME/size enforcement must be verified on a real project; `service_role` operation must be restricted to a server process; existing-user profile backfill is required before production onboarding.
