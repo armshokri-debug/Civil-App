@@ -43,32 +43,37 @@ def run():
     for kind, subject in (("CONFIRMATION","CIVIL email confirmation"),("RECOVERY","CIVIL password recovery")):
         require(env.get("GOTRUE_MAILER_SUBJECTS_"+kind) == subject,"auth-template-subject-"+kind.lower())
         target=urllib.parse.urlsplit(env.get("GOTRUE_MAILER_TEMPLATES_"+kind,""))
-        # Report only fixed categories, never raw environment or URL values.
-        host_class = ("expected-kong" if target.hostname in ("supabase_kong_"+project,"kong")
-                      else "loopback" if target.hostname in ("localhost","127.0.0.1")
-                      else "missing" if not target.hostname else "other")
-        path_class = ("email-html" if target.path.startswith("/email/") and target.path.endswith(".html")
-                      else "empty" if not target.path else "other")
-        print("Auth template route diagnostic:", kind,
-              "present="+str(bool(env.get("GOTRUE_MAILER_TEMPLATES_"+kind))),
-              "scheme="+("http" if target.scheme=="http" else "https" if target.scheme=="https" else "other"),
-              "host="+host_class,
-              "port="+(str(target.port) if target.port is not None else "default"),
-              "path="+path_class, "segments="+str(target.path.count("/")),
-              "userinfo="+str(bool(target.username or target.password)),
-              "query="+str(bool(target.query)), "fragment="+str(bool(target.fragment)), flush=True)
-        # Check the actual internal route and exact template bytes, rather than
-        # assuming a CLI-specific path or port. No external hosts or redirects.
-        require(target.scheme=="http" and target.hostname in ("supabase_kong_"+project,"kong") and target.port in (None, 8000, 8088) and not target.username and not target.password and not target.query and not target.fragment and target.path.startswith("/email/") and target.path.count("/")==2 and target.path.endswith(".html"),"auth-template-route-"+kind.lower())
-        expected=(root / "supabase" / "templates" / (kind.lower()+".html")).read_bytes()
-        # Resolve the approved internal gateway through Docker inspection,
-        # not through external DNS. Require a shared Docker network.
-        gateway=inspect("supabase_kong_"+project)
-        shared=set(auth["NetworkSettings"]["Networks"]) & set(gateway["NetworkSettings"]["Networks"])
-        require(len(shared)==1,"auth-gateway-network")
-        ip=gateway["NetworkSettings"]["Networks"][next(iter(shared))]["IPAddress"]
+        # Resolve the configured hostname against the actual disposable Docker
+        # network, including CLI-assigned aliases. Never resolve external DNS.
         import ipaddress
-        require(ipaddress.ip_address(ip).is_private,"auth-gateway-ip")
+        import re
+        require(target.scheme=="http" and target.hostname and target.port==8088
+                and not target.username and not target.password and not target.query
+                and not target.fragment and re.fullmatch(r"/email/[A-Za-z0-9_-]+\.html",target.path),
+                "auth-template-route-"+kind.lower())
+        expected=(root / "supabase" / "templates" / (kind.lower()+".html")).read_bytes()
+        matches={}
+        for network, auth_endpoint in auth["NetworkSettings"]["Networks"].items():
+            require(network.startswith("supabase_network_") and network.endswith(project),"auth-network-not-disposable")
+            info=json.loads(subprocess.check_output(["docker","network","inspect",network],stderr=subprocess.DEVNULL,timeout=15))[0]
+            require(info["Id"]==auth_endpoint["NetworkID"],"auth-network-id")
+            for container_id in (info.get("Containers") or {}):
+                peer=inspect(container_id)
+                peer_endpoint=peer["NetworkSettings"]["Networks"].get(network,{})
+                names={peer["Name"].lstrip("/").lower()}
+                names.update(str(x).lower() for x in (peer_endpoint.get("Aliases") or []))
+                names.update(str(x).lower() for x in (peer_endpoint.get("DNSNames") or []))
+                address=peer_endpoint.get("IPAddress")
+                if address:
+                    names.add(address)
+                if target.hostname in names:
+                    require(peer["State"]["Running"] and peer["Id"]!=auth["Id"] and peer["Id"]!=mail["Id"],
+                            "auth-template-peer-invalid")
+                    require(peer_endpoint.get("NetworkID")==info["Id"] and address and ipaddress.ip_address(address).is_private,
+                            "auth-template-peer-address")
+                    matches[peer["Id"]]=address
+        require(len(matches)==1,"auth-template-peer-not-unique")
+        ip=next(iter(matches.values()))
         # Direct connection to the isolated gateway, with no redirect or proxy.
         url="http://"+ip+":"+str(target.port or 80)+target.path
         class RejectRedirect(urllib.request.HTTPRedirectHandler):
