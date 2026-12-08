@@ -142,8 +142,8 @@ do $inv2$ declare op text; begin
  perform set_config('civil.test.op',op,false);
  if public.civil_invite_reserve(current_setting('civil.test.invite')::uuid) is distinct from op then raise exception 'reservation durability'; end if;
 end $inv2$;
-perform public.civil_invite_record(current_setting('civil.test.op'),'unknown');
-perform public.civil_invite_record(current_setting('civil.test.op'),'accepted');
+select public.civil_invite_record(current_setting('civil.test.op'),'unknown');
+select public.civil_invite_record(current_setting('civil.test.op'),'accepted');
 do $inv3$ begin
  begin perform public.civil_invite_record(current_setting('civil.test.op'),'rejected'); raise exception 'final outcome overwrite accepted';
  exception when object_not_in_prerequisite_state then null; end;
@@ -169,7 +169,7 @@ do $inv6$ begin
 end $inv6$;
 select set_config('civil.test.invite2',public.civil_invite_create('expert4@example.com','expert',null)::text,false);
 select set_config('civil.test.op2',public.civil_invite_reserve(current_setting('civil.test.invite2')::uuid),false);
-perform public.civil_invite_cancel(current_setting('civil.test.invite2')::uuid);
+select public.civil_invite_cancel(current_setting('civil.test.invite2')::uuid);
 do $inv7$ begin
  begin perform public.civil_invite_reserve(current_setting('civil.test.invite2')::uuid); raise exception 'cancelled reservation accepted';
  exception when object_not_in_prerequisite_state then null; end;
