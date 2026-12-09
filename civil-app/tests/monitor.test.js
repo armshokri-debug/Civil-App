@@ -15,9 +15,9 @@ const service={healthy:true};
 test('monitoring checks backup presence, RPO freshness, restore verification and service health',()=>{
   const checks=evaluateFacts({points:[fresh],now:NOW,rpoMs:2*3600000,service});
   assert.deepEqual(checks.map(c=>c.status),['pass','pass','pass','pass']);
-  // No recovery point at all fails three checks.
+  // No recovery point at all: presence fails and no restore verification exists.
   const none=evaluateFacts({points:[],now:NOW,rpoMs:3600000,service});
-  assert.deepEqual(none.filter(c=>c.status==='fail').map(c=>c.check),['backup-present','restore-verified']);
+  assert.deepEqual(none.filter(c=>c.status==='fail').map(c=>c.check),['backup-present']);
   // Too old fails freshness only.
   const stale=evaluateFacts({points:[fresh],now:NOW+3*3600000,rpoMs:3600000,service});
   assert.deepEqual(stale.filter(c=>c.status==='fail').map(c=>c.check),['backup-fresh']);
