@@ -29,7 +29,8 @@ let phase='initialization';
 async function main(){
  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'civil-db-restore-'));
  const file=n=>path.join(dir,n),passphrase=crypto.randomBytes(48).toString('hex');
- const bundleName='civil-backup-19700101T000000Z-postgres-fixture';
+ // A current-dated recovery point keeps the monitoring freshness check meaningful.
+ const bundleName='civil-backup-'+new Date().toISOString().slice(0,19).replace(/[-:]/g,'')+'Z-postgres-fixture';
  let created=false;
  try{
   phase='acl-normalization-preflight';
