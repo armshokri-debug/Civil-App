@@ -29,3 +29,9 @@ Use only a dedicated CIVIL target, never Pure Function resources. Prefer a fresh
 Collect redacted evidence against the exact candidate and record it before changing the release state. Do not log tokens, service credentials, private addresses or email bodies. No production account, email, migration, merge or deployment is authorized by this checkpoint.
 
 Next action: prepare a dedicated target preflight and a single owner handoff for missing infrastructure/provider authorization. Execute non-mutating checks first; no hosted changes without approval.
+
+## Fresh-target guard and owner handoff
+
+Run `server/db/preflight/fresh-target.sql` through a trusted DBA session **only after** the exact project/host identity is independently approved as CIVIL. Use protected connection configuration, not secrets in command arguments or chat. The script runs in a read-only transaction; it rejects absent provider objects/roles, existing CIVIL schema/roles, Auth users, Storage data or non-extension public relations. It never migrates, creates users, or authorizes release. It cannot prove ownership, absence of unrelated private schemas, exposed API configuration, provider credentials or hosted backups. The disposable baseline and hardening suites exercise both the clean and already-provisioned paths.
+
+**Owner handoff:** approve/provide a dedicated CIVIL Supabase target (hosted project ref or independently managed instance identity), exact HTTPS application URL, authorized sender/domain and designated test mailbox, and the intended host/operator for the invitation service and recovery storage. No passwords, private keys or service credentials in chat or GitHub. If a target does not exist, obtain explicit approval for its creation and any costs before provisioning. Keep invitations disabled until all transport and abuse-control gates have passed.

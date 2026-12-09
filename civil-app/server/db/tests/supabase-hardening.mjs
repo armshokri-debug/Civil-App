@@ -56,6 +56,8 @@ async function main(){
  };
  const admin=client(secret),guest=client(anon);
  const access=async c=>(await check(c.rpc('civil_access')))[0];
+ const freshGuard=fileURLToPath(new URL('../preflight/fresh-target.sql',import.meta.url));
+ const checkFreshTarget=()=>execFileSync('psql',[db.href,'-X','-qAt','-v','ON_ERROR_STOP=1','-f',freshGuard],{encoding:'utf8',stdio:['ignore','pipe','pipe'],timeout:30000});
  const proposal=fileURLToPath(new URL('../proposals/foundation.sql',import.meta.url));
  const applyProposal=()=>{
   execFileSync('psql',[db.href,'-X','-q','-v','ON_ERROR_STOP=1','-v','VERBOSITY=verbose','-f',proposal],{stdio:['ignore','pipe','pipe'],timeout:60000});
@@ -63,7 +65,11 @@ async function main(){
  };
  phase='install-reviewed-proposal';
  assert.equal(sql("select (to_regclass('public.civil_profiles') is null and to_regclass('auth.users') is not null and to_regclass('storage.objects') is not null)::text"),'true');
+ assert.match(checkFreshTarget(),/PASS CIVIL fresh database guard/);
+ console.log('PASS CIVIL read-only fresh target preflight');
  applyProposal();
+ assert.throws(checkFreshTarget,e=>e.status!==0&&String(e.stderr).includes('CIVIL_PREFLIGHT_ALREADY_PROVISIONED'));
+ console.log('PASS CIVIL fresh target preflight rejects provisioned schema');
  phase='authenticated-user-bootstrap';
  const password='SyntheticOnly!'+randomBytes(18).toString('hex');
  const emailFor=name=>'civil-'+name+'-'+randomUUID()+'@example.test';

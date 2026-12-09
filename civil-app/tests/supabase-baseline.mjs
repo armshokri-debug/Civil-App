@@ -58,8 +58,14 @@ async function main(){
  const admin=client(secret),guest=client(anon);
  phase='install-reviewed-proposal';
  assert.equal(sql("select (to_regclass('public.civil_profiles') is null and to_regclass('auth.users') is not null and to_regclass('storage.objects') is not null and exists(select 1 from pg_publication where pubname='supabase_realtime'))::text"),'true');
+ const freshGuard=fileURLToPath(new URL('../server/db/preflight/fresh-target.sql',import.meta.url));
+ const checkFreshTarget=()=>execFileSync('psql',[db.href,'-X','-qAt','-v','ON_ERROR_STOP=1','-f',freshGuard],{encoding:'utf8',stdio:['ignore','pipe','pipe'],timeout:30000});
  const proposal=fileURLToPath(new URL('../server/db/proposals/foundation.sql',import.meta.url));
+ assert.match(checkFreshTarget(),/PASS CIVIL fresh database guard/);
+ console.log('PASS CIVIL read-only fresh target preflight');
  execFileSync('psql',[db.href,'-X','-q','-v','ON_ERROR_STOP=1','-v','VERBOSITY=verbose','-f',proposal],{stdio:['ignore','pipe','pipe'],timeout:60000});
+ assert.throws(checkFreshTarget,e=>e.status!==0&&String(e.stderr).includes('CIVIL_PREFLIGHT_ALREADY_PROVISIONED'));
+ console.log('PASS CIVIL fresh target preflight rejects provisioned schema');
  sql("notify pgrst, 'reload schema'");
  // Await read-only schema availability; do not retry mutations.
  let ready=false;
