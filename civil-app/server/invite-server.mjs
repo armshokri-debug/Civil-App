@@ -1,6 +1,7 @@
 // Run on a trusted host behind the CIVIL HTTPS reverse proxy, never Vite.
 // Disabled by default. No secrets in CLI flags, logs, browser builds or repo.
 import {createServer} from 'node:http';
+import {createInviteAdmission} from './core/invite-admission.js';
 import {createClient} from '@supabase/supabase-js';
 import {createInviteService,createInviteHttpHandler} from './core/invite-service.js';
 const e=process.env;
@@ -13,6 +14,7 @@ const service=createInviteService({authClient:client(e.CIVIL_SUPABASE_PUBLIC_KEY
 const handler=createInviteHttpHandler({service,origin:app.origin});
 const port=Number(e.CIVIL_INVITE_PORT||8787);
 if(!Number.isInteger(port)||port<1024||port>65535)throw Error('Invalid invitation service port');
-const server=createServer((req,res)=>handler(req,res).catch(()=>{if(!res.headersSent)res.writeHead(500,{'Cache-Control':'no-store'});res.end();}));
+const admit=createInviteAdmission(handler);
+const server=createServer((req,res)=>admit(req,res).catch(()=>{if(!res.headersSent)res.writeHead(500,{'Cache-Control':'no-store'});res.end();}));
 server.requestTimeout=30000;server.headersTimeout=10000;
 server.listen(port,'127.0.0.1',()=>console.log('CIVIL invitation service listening on loopback'));
