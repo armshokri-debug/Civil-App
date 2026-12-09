@@ -116,10 +116,12 @@ async function fakeStorage(objects){
 
 test('the operator drill restores into a disposable database and always drops it',async t=>{
   const calls=[];
+  const restoreTarget={host:'127.0.0.1',port:55432,username:'restore_operator'};
   const exec=(command,args)=>{
     calls.push([command,args.join(' ')]);
     if(command==='psql'){
       const sql=args[args.length-1];
+      if(sql.includes('pg_control_system'))return args.includes('55432')?'222':'111';
       if(sql.includes('civil_cases')&&sql.includes('distinct from auth.uid()'))return '0';
       return '[]';
     }
@@ -127,18 +129,20 @@ test('the operator drill restores into a disposable database and always drops it
   };
   const result=await operatorDrill({
     dumpFile:'/tmp/dump',packedFile:await makePacked(t),
-    database:'civil_prod',host:'localhost',port:5432,username:'backup_reader',
+    database:'civil_prod',host:'localhost',port:5432,username:'backup_reader',restoreTarget,
   },exec);
   assert.equal(result.verdict,'pass');
   const sequence=calls.map(c=>c[0]);
-  assert.deepEqual(sequence,['createdb','pg_restore','psql','psql','psql','psql','psql','psql','dropdb']);
+  assert.deepEqual(sequence,['psql','psql','psql','psql','createdb','pg_restore','psql','psql','psql','psql','psql','dropdb']);
+  assert.ok(calls.filter(c=>['createdb','pg_restore','dropdb'].includes(c[0])).every(c=>c[1].includes('--port 55432')&&!c[1].includes('--port 5432 ')));
   // The drill database is a derived disposable name; no secrets in argv.
-  assert.match(calls[0][1],/civil_drill_\d{14}/);
+  assert.match(calls.find(c=>c[0]==='createdb')[1],/civil_drill_\d{14}/);
   assert.ok(!calls.some(c=>c[1].includes('password')));
   // A failing denial check still drops the drill database and fails.
   const failing=(command,args)=>{
     if(command==='psql'){
       const sql=args[args.length-1];
+      if(sql.includes('pg_control_system'))return args.includes('55432')?'222':'111';
       if(sql.includes('civil_cases')&&sql.includes('distinct from auth.uid()'))throw Error('cross-account allowed');
       return '[]';
     }
@@ -146,8 +150,15 @@ test('the operator drill restores into a disposable database and always drops it
   };
   let drops=0;
   const counting=(command,args)=>{if(command==='dropdb')drops++;return failing(command,args);};
-  await assert.rejects(operatorDrill({dumpFile:'/tmp/dump',packedFile:await makePacked(t),database:'civil_prod',host:'localhost',port:5432,username:'backup_reader'},counting));
+  await assert.rejects(operatorDrill({dumpFile:'/tmp/dump',packedFile:await makePacked(t),database:'civil_prod',host:'localhost',port:5432,username:'backup_reader',restoreTarget},counting));
   assert.equal(drops,1);
+  let writes=0;
+  const sameCluster=(command)=>{if(command!=='psql')writes++;return '111';};
+  const input={dumpFile:'/tmp/dump',packedFile:'/tmp/pack',database:'civil_prod',host:'localhost',port:5432,username:'backup_reader'};
+  await assert.rejects(operatorDrill({...input,restoreTarget},sameCluster),/identity/);
+  await assert.rejects(operatorDrill({...input,restoreTarget:{...restoreTarget,port:5432}},sameCluster),/source endpoint/);
+  await assert.rejects(operatorDrill(input,sameCluster),/isolated loopback/);
+  assert.equal(writes,0);
 });
 
 async function makePacked(t){

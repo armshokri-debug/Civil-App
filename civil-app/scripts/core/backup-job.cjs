@@ -51,36 +51,53 @@ function utcStamp(date){
   return stamp[1].replaceAll('-','')+'T'+stamp[2]+stamp[3]+stamp[4]+'Z';
 }
 
-// The operator restore drill: restores the recovered dump into a disposable
-// drill database on the same instance, compares full row and authorization
-// inventories against the source, proves cross-account denial, unpacks the
-// recovered Storage pack in isolation, and always drops the drill database.
-// Connection identity comes from the validated target; secrets never enter
-// argv. The source database is only ever read.
-async function operatorDrill({dumpFile,packedFile,database,host,port,username},exec=execFileSync){
-  validateDatabaseTarget({database,host,port,username});
+// The operator drill must use an independently provisioned disposable
+// PostgreSQL cluster on loopback. Compare system identifiers before any
+// create/restore/drop operation; a different database on the source cluster
+// is not isolation. Unreadable identity fails closed.
+function validateDrillTarget(source,restoreTarget){
+  validateDatabaseTarget(source);
+  if(!source.host||!source.port||!source.username)throw Error('Explicit source connection required for restore drill');
+  if(!restoreTarget||restoreTarget.host!=='127.0.0.1'||!restoreTarget.port||!restoreTarget.username)throw Error('Explicit isolated loopback restore target required');
+  validateDatabaseTarget({...restoreTarget,database:'postgres'});
+  if(['127.0.0.1','localhost'].includes(source.host)&&source.port===restoreTarget.port)throw Error('Restore target must not be the source endpoint');
+}
+async function operatorDrill({dumpFile,packedFile,database,host,port,username,restoreTarget},exec=execFileSync){
+  const source={database,host,port,username};
+  validateDrillTarget(source,restoreTarget);
   const target='civil_drill_'+utcStamp(Date.now()).replace(/\D/g,'').slice(0,14);
   if(!DRILL_DB.test(target))throw Error('Invalid drill database name');
-  const conn=[];
-  if(username!==undefined)conn.push('--username',username);
-  if(host!==undefined)conn.push('--host',host);
-  if(port!==undefined)conn.push('--port',String(port));
-  const psql=(db,sql)=>exec('psql',['-X','-qAt','-v','ON_ERROR_STOP=1',...conn,'--dbname',db,'--command',sql],{encoding:'utf8'}).trim();
+  const conn=config=>['--username',config.username,'--host',config.host,'--port',String(config.port)];
+  // Never allow libpq service/host-address variables to silently redirect
+  // either connection. Keep source and restore passwords separate.
+  const baseEnv=Object.fromEntries(Object.entries(process.env).filter(([key])=>!key.startsWith('PG')));
+  const sourceEnv={...baseEnv,...(process.env.PGPASSWORD?{PGPASSWORD:process.env.PGPASSWORD}:{}),...(process.env.PGSSLROOTCERT?{PGSSLROOTCERT:process.env.PGSSLROOTCERT}:{}),PGSSLMODE:process.env.PGSSLMODE||'prefer',PGCONNECT_TIMEOUT:'10'};
+  const restoreEnv={...baseEnv,...(process.env.CIVIL_DRILL_DB_PASSWORD?{PGPASSWORD:process.env.CIVIL_DRILL_DB_PASSWORD}:{}),PGSSLMODE:'disable',PGCONNECT_TIMEOUT:'10'};
+  const sql=(config,env,db,query)=>exec('psql',['-X','-qAt','-v','ON_ERROR_STOP=1',...conn(config),'--dbname',db,'--command',query],{encoding:'utf8',env}).trim();
+  const idQuery='select system_identifier::text from pg_control_system()';
+  const sourceId=sql(source,sourceEnv,database,idQuery);
+  const restoreId=sql(restoreTarget,restoreEnv,'postgres',idQuery);
+  if(!/^\d+$/.test(sourceId)||!/^\d+$/.test(restoreId)||sourceId===restoreId)throw Error('Restore cluster identity is not independently verified');
+  const before=drill.fingerprint((db,q)=>sql(source,sourceEnv,db,q),database);
+  const beforeSchema=drill.schema((db,q)=>sql(source,sourceEnv,db,q),database);
+  const restored=(db,q)=>sql(restoreTarget,restoreEnv,db,q);
   let created=false;
+  const temp=await fs.mkdtemp(path.join(os.tmpdir(),'civil-drill-storage-'));
+  const opts={stdio:['ignore','ignore','pipe'],env:restoreEnv};
   try{
-    exec('createdb',[...conn,'--dbname',target],{stdio:['ignore','ignore','pipe']});
+    exec('createdb',[...conn(restoreTarget),'--maintenance-db=postgres',target],opts);
     created=true;
-    exec('pg_restore',[...conn,'--dbname',target,'--exit-on-error','--single-transaction',dumpFile],{stdio:['ignore','ignore','pipe']});
-    const before=drill.fingerprint(psql,database),beforeSchema=drill.schema(psql,database);
-    drill.compareInventory(drill.fingerprint(psql,target),before,'rows');
-    drill.compareInventory(drill.schema(psql,target),beforeSchema,'schema');
-    drill.checkAuthorization(psql,target);
-    const isolated=path.join(os.tmpdir(),'civil-drill-storage-'+utcStamp(Date.now()).replace(/\D/g,''));
-    const unpacked=await unpackStorage(packedFile,isolated,{});
-    drill.compareInventory(drill.fingerprint(psql,database),before,'source rows');
+    exec('pg_restore',[...conn(restoreTarget),'--dbname',target,'--exit-on-error','--single-transaction',dumpFile],opts);
+    drill.compareInventory(drill.fingerprint(restored,target),before,'rows');
+    drill.compareInventory(drill.schema(restored,target),beforeSchema,'schema');
+    drill.checkAuthorization(restored,target);
+    const unpacked=await unpackStorage(packedFile,path.join(temp,'objects'),{});
+    drill.compareInventory(drill.fingerprint((db,q)=>sql(source,sourceEnv,db,q),database),before,'source rows');
+    drill.compareInventory(drill.schema((db,q)=>sql(source,sourceEnv,db,q),database),beforeSchema,'source schema');
     return {verdict:'pass',objects:unpacked.objects};
   }finally{
-    if(created)exec('dropdb',[...conn,'--dbname',target],{stdio:['ignore','ignore','pipe']});
+    try{if(created)exec('dropdb',[...conn(restoreTarget),'--maintenance-db=postgres',target],opts);}
+    finally{await fs.rm(temp,{recursive:true,force:true});}
   }
 }
 
@@ -133,7 +150,7 @@ async function runBackupCycle({
         await fs.writeFile(path.join(destination,'restore-verified.json'),JSON.stringify(verifiedRecord),{mode:0o600,flag:'wx'});
       }catch(error){
         // A failed or interrupted recovery must never unblock retention.
-        await markRecoveryFailure(destination,{reason:error?.message||'drill failed'}).catch(()=>{});
+        await markRecoveryFailure(destination,{reason:'drill failed'}).catch(()=>{});
         throw error;
       }
     }
@@ -150,7 +167,9 @@ async function runBackupCycle({
 // CIVIL_SUPABASE_URL, CIVIL_SUPABASE_SERVICE_KEY, CIVIL_TARGET_PROJECT_REF.
 // Optional: CIVIL_BACKUP_DB_HOST/PORT/USER, CIVIL_BACKUP_MAX_KEEP,
 // CIVIL_BACKUP_DRILL=1, CIVIL_FORBIDDEN_TARGET_MARKERS. Password via
-// PGPASSWORD. The service key is used only through the environment.
+// PGPASSWORD. An operator drill also requires CIVIL_DRILL_DB_HOST=127.0.0.1,
+// CIVIL_DRILL_DB_PORT, CIVIL_DRILL_DB_USER and separate CIVIL_DRILL_DB_PASSWORD.
+// The service key is used only through the environment.
 if(require.main===module){
   const e=process.env;
   const required=['CIVIL_BACKUP_ENVIRONMENT','CIVIL_BACKUP_ID','CIVIL_BACKUP_PASSPHRASE','CIVIL_BACKUP_PARENT','CIVIL_BACKUP_DB'];
@@ -164,6 +183,8 @@ if(require.main===module){
       if(!e.CIVIL_SUPABASE_URL||!e.CIVIL_SUPABASE_SERVICE_KEY||!e.CIVIL_TARGET_PROJECT_REF)throw Error('Supabase storage export needs CIVIL_SUPABASE_URL, CIVIL_SUPABASE_SERVICE_KEY and CIVIL_TARGET_PROJECT_REF');
       storageExport={url:e.CIVIL_SUPABASE_URL,projectRef:e.CIVIL_TARGET_PROJECT_REF,serviceKey:e.CIVIL_SUPABASE_SERVICE_KEY,localOnly:e.CIVIL_LOCAL_ONLY==='1'};
     }
+    const restoreTarget={host:e.CIVIL_DRILL_DB_HOST,port:Number(e.CIVIL_DRILL_DB_PORT),username:e.CIVIL_DRILL_DB_USER};
+    if(e.CIVIL_BACKUP_DRILL==='1')validateDrillTarget({database:e.CIVIL_BACKUP_DB,host:e.CIVIL_BACKUP_DB_HOST,port:Number(e.CIVIL_BACKUP_DB_PORT),username:e.CIVIL_BACKUP_DB_USER},restoreTarget);
     const result=runBackupCycle({
       environment:e.CIVIL_BACKUP_ENVIRONMENT,
       backupId:e.CIVIL_BACKUP_ID,
@@ -172,7 +193,7 @@ if(require.main===module){
       ...(supabaseMode?{storageExport}:{storageSourceDir:e.CIVIL_BACKUP_STORAGE_DIR}),
       databaseDump:{database:e.CIVIL_BACKUP_DB,host:e.CIVIL_BACKUP_DB_HOST,port:e.CIVIL_BACKUP_DB_PORT?Number(e.CIVIL_BACKUP_DB_PORT):undefined,username:e.CIVIL_BACKUP_DB_USER},
       maxKeep:e.CIVIL_BACKUP_MAX_KEEP?Number(e.CIVIL_BACKUP_MAX_KEEP):7,
-      ...(e.CIVIL_BACKUP_DRILL==='1'?{drill:({recoveredDir})=>operatorDrill({dumpFile:path.join(recoveredDir,'database'),packedFile:path.join(recoveredDir,'storage'),database:e.CIVIL_BACKUP_DB,host:e.CIVIL_BACKUP_DB_HOST,port:e.CIVIL_BACKUP_DB_PORT?Number(e.CIVIL_BACKUP_DB_PORT):undefined,username:e.CIVIL_BACKUP_DB_USER})}:{})
+      ...(e.CIVIL_BACKUP_DRILL==='1'?{drill:({recoveredDir})=>operatorDrill({dumpFile:path.join(recoveredDir,'database'),packedFile:path.join(recoveredDir,'storage'),database:e.CIVIL_BACKUP_DB,host:e.CIVIL_BACKUP_DB_HOST,port:e.CIVIL_BACKUP_DB_PORT?Number(e.CIVIL_BACKUP_DB_PORT):undefined,username:e.CIVIL_BACKUP_DB_USER,restoreTarget})}:{})
     }).then(summary=>{
       // Redacted summary: identities and counts only.
       console.log(JSON.stringify({bundle:summary.bundle,record:summary.record?'verified':'pending-isolated-restore',pruned:summary.retention.pruned.length,blocked:summary.retention.blocked.length}));
@@ -181,4 +202,4 @@ if(require.main===module){
   }catch(error){console.error('CIVIL backup cycle failed');process.exitCode=1;}
 }
 
-module.exports={runBackupCycle,runDatabaseDump,operatorDrill,validateDatabaseTarget,utcStamp};
+module.exports={runBackupCycle,runDatabaseDump,operatorDrill,validateDatabaseTarget,validateDrillTarget,utcStamp};

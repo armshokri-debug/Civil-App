@@ -38,6 +38,8 @@ test('retention always keeps at least one recovery point and blocks incomplete b
   assert.deepEqual(plan.keep,['civil-backup-20261208T130000Z-newest']);
   assert.deepEqual(plan.blocked,['civil-backup-20261208T120000Z-new']);
   assert.deepEqual(plan.prune,['civil-backup-20261208T110000Z-mid']);
+  const incompleteNewest=[{...point(NAMES[3],false),complete:false},point(NAMES[2],true),point(NAMES[1],true)];
+  assert.deepEqual(planRetention(incompleteNewest,{maxKeep:1}).prune,[]);
 });
 
 async function makeBundle(parent,name,{complete=true,verified=false,failed=false,tamper=false}={}){
