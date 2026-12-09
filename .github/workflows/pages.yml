@@ -3,7 +3,7 @@ on:
   push:
     branches: [main]
   pull_request:
-    branches: [main]
+    branches: [main, dev/civil-foundation]
   workflow_dispatch:
 permissions:
   contents: read
@@ -36,11 +36,21 @@ jobs:
           npm run build -- --base=./
           test -f dist/index.html
           test -f dist/assets/villa.webp
+          # Compile both entry points. Never use live credentials in CI.
+          VITE_CIVIL_API_URL=http://127.0.0.1:54321 VITE_CIVIL_PUBLIC_KEY=sb_publishable_civil_build_fixture npm run build -- --mode cloud --base=./
+          test -f dist-cloud/index.html
+          # The default Pages artifact remains dist, never dist-cloud.
       - name: Prepare pinned Playwright client and verify preinstalled browsers
         timeout-minutes: 4
         working-directory: civil-app
         run: |
-          npm install --no-save --package-lock=false --no-audit --no-fund playwright@1.58.2
+          # Install the pinned browser driver in an isolated prefix. Never let
+          # a second npm install re-resolve or remove locked app dependencies.
+          driver="$(mktemp -d)"
+          npm install --prefix "$driver" --no-save --package-lock=false --no-audit --no-fund playwright@1.58.2
+          test ! -e node_modules/playwright
+          ln -s "$driver/node_modules/playwright" node_modules/playwright
+          node --input-type=module -e "import {rollup} from 'rollup'; import {version} from 'node:process'; if(typeof rollup!=='function') throw Error('Locked Rollup unavailable'); console.log('READY locked Rollup '+version);"
           node --input-type=module -e "import {chromium,webkit} from 'playwright'; import {existsSync} from 'node:fs'; for(const b of [chromium,webkit]){if(!existsSync(b.executablePath())) throw Error('Missing preinstalled '+b.name()); console.log('READY '+b.name());}"
       - name: Validate mobile and desktop UI in Chromium and WebKit
         timeout-minutes: 12
@@ -81,6 +91,22 @@ jobs:
           set -eu
           test -n "$DB_CONTAINER"
           for file in civil-app/server/db/tests/auth-fixture.sql civil-app/server/db/proposals/foundation.sql civil-app/server/db/tests/acceptance.sql; do
+            docker exec -i "$DB_CONTAINER" psql -X -U postgres -d civil_fixture -v ON_ERROR_STOP=1 < "$file"
+          done
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Rehearse encrypted backup and isolated PostgreSQL restoration
+        env:
+          DB_CONTAINER: ${{ job.services.postgres.id }}
+        run: node civil-app/scripts/core/ci-restore-rehearsal.cjs
+      - name: Verify destructive rollback on disposable fixture only
+        env:
+          DB_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -eu
+          test -n "$DB_CONTAINER"
+          for file in civil-app/server/db/proposals/rollback.sql civil-app/server/db/tests/rollback-check.sql; do
             docker exec -i "$DB_CONTAINER" psql -X -U postgres -d civil_fixture -v ON_ERROR_STOP=1 < "$file"
           done
   deploy:

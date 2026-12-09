@@ -218,6 +218,10 @@ async function check(browserType) {
       await visibleButton('انتخاب موقعیت').click();
       await p.getByRole('dialog',{name:'موقعیت پروژه'}).waitFor();
       await p.keyboard.press('Escape');
+      // Native dialog cancel/close can complete on a subsequent WebKit turn.
+      // Wait for the observable closed state rather than race the key event.
+      await p.getByRole('dialog',{name:'موقعیت پروژه'}).waitFor({state:'hidden'});
+      assert.equal(await p.locator('#civil-location').evaluate(dialog=>dialog.open),false);
       assert.equal(await p.getByRole('dialog',{name:'موقعیت پروژه'}).count(),0);
       if (width < 980) {
         await visibleButton('منوی بیشتر').click();

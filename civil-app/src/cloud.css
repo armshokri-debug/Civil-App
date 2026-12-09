@@ -1,0 +1,28 @@
+/* Scoped to the independent operational preview; never restyle the approved demo. */
+.civil-cloud{min-height:100dvh;background:var(--paper)}
+.civil-cloud-header{position:sticky;top:0;z-index:10;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px var(--gutter);background:var(--surface);border-bottom:1px solid var(--line);flex-wrap:wrap}
+.civil-cloud-header .portal-brand{margin:0}
+.civil-cloud-main{max-width:1180px;margin:auto;padding:clamp(16px,4vw,48px) var(--gutter);display:grid;gap:18px}
+.civil-cloud-welcome{display:flex;flex-direction:column;background:var(--petroleum);color:white;padding:22px;border-radius:var(--radius) 42px var(--radius) var(--radius)}
+.civil-cloud-welcome .muted{color:var(--sage)}
+.civil-cloud-nav{display:flex;gap:8px;flex-wrap:wrap}
+.civil-cloud-section{display:grid;gap:16px;min-width:0}
+.civil-cloud-case-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:12px}
+.civil-cloud-case{display:grid;text-align:start;gap:8px;min-width:0;overflow-wrap:anywhere}
+.civil-cloud-case .status{justify-self:start}
+.civil-cloud-form{display:grid;gap:12px;min-width:0}
+.civil-cloud-form input,.civil-cloud-form textarea,.civil-cloud-form select{width:100%;min-width:0}
+.civil-cloud-person{display:flex;gap:12px;align-items:center}
+.civil-cloud-avatar{display:grid;place-items:center;flex:none;width:52px;height:52px;border-radius:50%;background:var(--soft);color:var(--teal)}
+.civil-cloud .section-heading{flex-wrap:wrap}
+.civil-cloud .portal-event,.civil-cloud .panel{overflow-wrap:anywhere}
+.civil-cloud button:disabled,.civil-cloud-login button:disabled{opacity:.55;cursor:not-allowed}
+
+.civil-cloud-conversation{display:grid;gap:12px;min-width:0}
+.civil-cloud-conversation .chat-area{min-height:0;max-height:420px;overflow:auto;display:flex;flex-direction:column;gap:8px}
+.civil-cloud-conversation .bubble{max-width:85%;overflow-wrap:anywhere;white-space:pre-wrap}
+
+.civil-cloud-media,.civil-cloud-image{min-width:0;overflow-wrap:anywhere}
+.civil-cloud-media input[type=file]{max-width:100%;width:100%}
+.civil-cloud-image{display:grid;gap:12px}
+.civil-cloud-image img{display:block;width:100%;max-height:420px;object-fit:contain;border-radius:12px}
