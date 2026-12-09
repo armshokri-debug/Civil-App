@@ -1,7 +1,7 @@
 // CIVIL hardening acceptance against a disposable local Supabase stack.
 // No real account, email, linked project, production key or deployment.
-// Runs only with CIVIL_LOCAL_ONLY=1 inside CI; the supervising architect owns
-// the workflow step that invokes it (see server/db/README.md).
+// Runs only with CIVIL_LOCAL_ONLY=1 inside the pinned isolated CI matrix.
+// It applies the versioned baseline; see server/db/README.md.
 //
 // What only this stack can prove: real Auth JWT, PostgREST, service-role
 // inheritance of the civil_delivery boundary, Storage policies and rollback
@@ -58,16 +58,16 @@ async function main(){
  const access=async c=>(await check(c.rpc('civil_access')))[0];
  const freshGuard=fileURLToPath(new URL('../preflight/fresh-target.sql',import.meta.url));
  const checkFreshTarget=()=>execFileSync('psql',[db.href,'-X','-qAt','-v','ON_ERROR_STOP=1','-f',freshGuard],{encoding:'utf8',stdio:['ignore','pipe','pipe'],timeout:30000});
- const proposal=fileURLToPath(new URL('../proposals/foundation.sql',import.meta.url));
- const applyProposal=()=>{
-  execFileSync('psql',[db.href,'-X','-q','-v','ON_ERROR_STOP=1','-v','VERBOSITY=verbose','-f',proposal],{stdio:['ignore','pipe','pipe'],timeout:60000});
+ const migration=fileURLToPath(new URL('../migrations/20261209103217_civil_foundation.sql',import.meta.url));
+ const applyMigration=()=>{
+  execFileSync('psql',[db.href,'-X','-q','-v','ON_ERROR_STOP=1','-v','VERBOSITY=verbose','-f',migration],{stdio:['ignore','pipe','pipe'],timeout:60000});
   sql("notify pgrst, 'reload schema'");
  };
- phase='install-reviewed-proposal';
+ phase='install-versioned-migration';
  assert.equal(sql("select (to_regclass('public.civil_profiles') is null and to_regclass('auth.users') is not null and to_regclass('storage.objects') is not null)::text"),'true');
  assert.match(checkFreshTarget(),/PASS CIVIL fresh database guard/);
  console.log('PASS CIVIL read-only fresh target preflight');
- applyProposal();
+ applyMigration();
  assert.throws(checkFreshTarget,e=>e.status!==0&&String(e.stderr).includes('CIVIL_PREFLIGHT_ALREADY_PROVISIONED'));
  console.log('PASS CIVIL fresh target preflight rejects provisioned schema');
  phase='authenticated-user-bootstrap';
@@ -161,9 +161,9 @@ async function main(){
  execFileSync('psql',[db.href,'-X','-q','-v','ON_ERROR_STOP=1','-v','VERBOSITY=verbose','-f',fileURLToPath(new URL('../proposals/rollback.sql',import.meta.url))],{stdio:['ignore','pipe','pipe'],timeout:60000});
  assert.equal(sql("select (to_regclass('public.civil_profiles') is null and to_regclass('auth.users') is not null and to_regclass('storage.objects') is not null)::text"),'true');
  assert.equal(sql("select ((select count(*) from auth.users)>0)::text"),'true');
- applyProposal();
+ applyMigration();
  assert.equal(sql("select (to_regclass('public.civil_profiles') is not null)::text"),'true');
- // Re-applying the proposal does not backfill profiles for existing Auth users.
+ // Re-applying the migration does not backfill profiles for existing Auth users.
  assert.equal(sql("select ((select count(*) from public.civil_profiles where id='"+adminUser.id+"'::uuid)=0)::text"),'true');
  await sleep(500);
  console.log('PASS CIVIL rollback preserves Auth and re-applies the reviewed schema');

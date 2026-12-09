@@ -3,7 +3,7 @@ on:
   push:
     branches: [main]
   pull_request:
-    branches: [main, dev/civil-foundation]
+    branches: [main, dev/civil-foundation, dev/civil-combined-validation]
   workflow_dispatch:
 permissions:
   contents: read
