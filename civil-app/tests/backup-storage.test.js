@@ -37,6 +37,12 @@ test('real object files pack, restore in isolation and match byte for byte',asyn
   const file=await sandbox(t),root=file('bucket');
   await writeFixture(root);
   await packStorage(root,file('packed'));
+  // The published component must be exactly header plus declared bytes.
+  const packed=await fs.readFile(file('packed'));
+  const jsonEnd=packed.indexOf(0x0A,packed.indexOf(0x0A)+1);
+  const manifest=JSON.parse(packed.subarray(packed.indexOf(0x0A)+1,jsonEnd).toString('utf8'));
+  const declared=manifest.objects.reduce((s,o)=>s+o.size,0);
+  assert.equal(packed.length,jsonEnd+1+declared);
   const result=await unpackStorage(file('packed'),file('restored'),{expectedPaths:Object.keys(FIXTURE)});
   assert.equal(result.objects,3);
   for(const [rel,bytes] of Object.entries(FIXTURE))assert.deepEqual(await fs.readFile(path.join(file('restored'),rel)),bytes??await fs.readFile(path.join(root,rel)));

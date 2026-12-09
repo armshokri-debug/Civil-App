@@ -119,7 +119,7 @@ async function unpackStorage(sourceFile,destination,{expectedPaths}={}){
       const wanted=Array.from(new Set(expectedPaths));
       if(wanted.length!==seen.size||wanted.some(p=>!seen.has(p)))throw Error('Recovered Storage object paths do not match the expected set');
     }
-    if(dataStart+expected!==stat.size)throw Error('Unexpected bytes after Storage objects');
+    if(dataStart+expected!==stat.size)throw Error(`Unexpected bytes after Storage objects: file=${stat.size} dataStart=${dataStart} declared=${expected} objects=${manifest.objects.length}`);
     staged=await fs.mkdtemp(path.join(path.dirname(path.resolve(destination)),'.civil-restore-'));
     for(const object of manifest.objects){
       const segments=assertObjectPath(object.path);
