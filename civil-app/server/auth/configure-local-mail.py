@@ -48,9 +48,16 @@ def configure(root):
     templates = pathlib.Path(__file__).resolve().parent / "templates"
     target = root / "supabase" / "templates"
     target.mkdir(exist_ok=True)
+    assert target.is_dir() and not target.is_symlink()
+    # Only these static, non-secret source templates are mounted for the
+    # unprivileged HTTP server. Keep the enclosing CI workspace private.
+    target.chmod(0o755)
     for kind, subject in [("confirmation","CIVIL email confirmation"),("recovery","CIVIL password recovery")]:
         assert not re.search(r"(?m)^\[auth\.email\.template\."+kind+r"\]",text)
-        shutil.copyfile(templates / (kind+".html"),target / (kind+".html"))
+        destination = target / (kind+".html")
+        assert not destination.exists() and not destination.is_symlink()
+        shutil.copyfile(templates / (kind+".html"),destination)
+        destination.chmod(0o644)
         text += '\n[auth.email.template.'+kind+']\nsubject = "'+subject+'"\ncontent_path = "./supabase/templates/'+kind+'.html"\n'
     parsed=tomllib.loads(text)
     assert parsed[smtp_section]["enabled"] is True and parsed[smtp_section]["smtp_port"] == 54325
