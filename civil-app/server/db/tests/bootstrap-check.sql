@@ -50,13 +50,11 @@ do $b4$ begin
     raise exception 'authenticated executed the bootstrap';
   exception when insufficient_privilege then null;
   end;
-end $b4$;
-begin
   begin perform 1 from civil_private.civil_bootstrap;
     raise exception 'authenticated read the bootstrap marker';
   exception when insufficient_privilege then null;
   end;
-end;
+end $b4$;
 reset role;
 
 -- 5. The precondition still holds for real targets: with the marker present

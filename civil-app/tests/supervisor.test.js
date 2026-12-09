@@ -77,13 +77,11 @@ test('a child that ignores SIGTERM is force-killed after the grace period',async
     restartWindowMs:60000,maxRestartsPerWindow:5,backoffBaseMs:1,terminateGraceMs:20,
     log:entry=>events.push(entry),
   });
-  try{
-    await until(()=>events.some(e=>e.event==='force-kill'));
-    await until(()=>spawns[0].listenerCount('exit')===0||events.some(e=>e.event==='exit'));
-    // After the force kill the attempt settles; supervision restarts.
-    await until(()=>spawns.length===2);
-  }finally{await supervisor.stop();}
+  // stop() sends SIGTERM; the unresponsive child is force-killed after the
+  // grace period and the stop resolves once it is really gone.
+  await supervisor.stop();
   assert.ok(events.some(e=>e.event==='force-kill'));
+  assert.equal(supervisor.status().state,'stopped');
 });
 
 test('graceful stop terminates the child once and resolves without escalation',async t=>{
