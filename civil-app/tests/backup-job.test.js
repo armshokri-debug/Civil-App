@@ -92,14 +92,20 @@ test('the cycle can export the live bucket through the authenticated client',asy
   assert.equal(summary.record.bundleDigest,await computeBundleDigest(path.join(parent,summary.bundle)));
 });
 
-function ok(body){return {ok:true,status:200,json:async()=>JSON.parse(body),arrayBuffer:async()=>Buffer.from(body).buffer};}
+function ok(body){const b=Buffer.from(body);return {ok:true,status:200,json:async()=>JSON.parse(b.toString()),arrayBuffer:async()=>b.buffer.slice(b.byteOffset,b.byteOffset+b.byteLength)};}
 async function fakeStorage(objects){
   return async (url,init)=>{
     const u=String(url);
     if(u.endsWith('/object/list/civil-media')){
       const body=JSON.parse(init.body),offset=body.offset||0;
-      const names=[...objects.keys()].sort().slice(offset,offset+(body.limit||1000));
-      return ok(JSON.stringify(names.map(name=>({name,metadata:{size:objects.get(name).bytes.length,mimetype:objects.get(name).contentType}}))));
+      const entries=new Map(),prefix=body.prefix?body.prefix+'/':'';
+      for(const [name,object] of objects){
+        if(!name.startsWith(prefix))continue;
+        const remaining=name.slice(prefix.length),[first,...rest]=remaining.split('/');
+        entries.set(first,rest.length?{name:first,id:null,metadata:null}:{name:first,id:'fixture-'+name,metadata:{size:object.bytes.length,mimetype:object.contentType}});
+      }
+      const page=[...entries.values()].sort((a,b)=>a.name.localeCompare(b.name)).slice(offset,offset+(body.limit||1000));
+      return ok(JSON.stringify(page));
     }
     const m=/\/object\/civil-media\/(.+)$/.exec(u);
     const name=m[1].split('/').map(decodeURIComponent).join('/');

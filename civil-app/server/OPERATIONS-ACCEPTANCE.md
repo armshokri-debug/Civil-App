@@ -36,3 +36,6 @@ No production account, real email, hosted migration, merge or deployment is auth
 ## Supervisor review checkpoint
 
 [CI 48303344551](https://github.com/armshokri-debug/Civil-App/actions/runs/48303344551) and [isolated Supabase CI 48303344606](https://github.com/armshokri-debug/Civil-App/actions/runs/48303344606) both passed for `1c92ad66d41611e3728363d650faf4eae79be9a5` (127 Node tests, zero failures; deploy skipped). The subsequent independent-cluster drill guard, cleanup and incomplete-newest retention fix require their own passing checks. No hosted recovery is authorized by this record.
+
+### Storage provider compatibility review
+The preceding isolated acceptance passed at `cffcbac6a6bd15f320b15a7ece76672374fcec27` (127 tests, all four CI jobs, deploy skipped). The subsequent Storage adapter revision walks paginated folder entries (`id` and `metadata` null for folders), rejects malformed/duplicate entries and listing drift, and restores only into an empty bucket without upsert, checking uploaded bytes and final inventory. Fixtures model nested provider listing. This does not establish an atomic database/object snapshot or provider-hosted restore acceptance; both remain HOLD. Use only an independently approved disposable restore target.

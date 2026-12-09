@@ -29,7 +29,8 @@ function createStorageClient({url,key,fetch:fetchImpl=fetch,bucket='civil-media'
   const call=async(method,apiPath,body,extra={})=>{
     const response=await doFetch(new URL('/storage/v1'+apiPath,base.origin),{
       method,
-      headers:{Authorization:'Bearer '+key,...(extra.headers||{})},
+      headers:{Authorization:'Bearer '+key,apikey:key,...(extra.headers||{})},
+      redirect:'error',
       ...(body!==undefined?{body}:{}),
       signal:AbortSignal.timeout(extra.timeoutMs||30000),
     });
@@ -47,34 +48,34 @@ function createStorageClient({url,key,fetch:fetchImpl=fetch,bucket='civil-media'
     // entries stop the export instead of silently skipping them.
     async listObjects(){
       const objects=[];
-      let offset=0;
-      while(true){
-        const response=await call('POST','/object/list/'+encodeURIComponent(bucket),
-          JSON.stringify({prefix:'',limit:listLimit,offset,sortBy:{column:'name',order:'asc'}}),
-          {headers:{'Content-Type':'application/json'}});
-        const page=await response.json();
-        if(!Array.isArray(page))throw Error('Invalid CIVIL Storage listing');
-        for(const item of page){
-          if(!item||typeof item.name!=='string')throw Error('Invalid CIVIL Storage listing entry');
-          const size=Number(item.metadata?.size??item.size);
-          if(!Number.isSafeInteger(size)||size<0)throw Error('Invalid CIVIL Storage listing size');
-          objects.push({
-            name:item.name,
-            size,
-            contentType:String(item.metadata?.mimetype??item.mimetype??'application/octet-stream').slice(0,120),
-          });
+      const pending=[''],seen=new Set();let scanned=0;
+      while(pending.length){
+        const prefix=pending.pop();
+        let offset=0;
+        while(true){
+          const response=await call('POST','/object/list/'+encodeURIComponent(bucket),
+            JSON.stringify({prefix,limit:listLimit,offset,sortBy:{column:'name',order:'asc'}}),
+            {headers:{'Content-Type':'application/json'}});
+          const page=await response.json();
+          if(!Array.isArray(page)||page.length>listLimit)throw Error('Invalid CIVIL Storage listing');
+          for(const item of page){
+            if(!item||typeof item.name!=='string'||item.name.includes('/'))throw Error('Invalid CIVIL Storage listing entry');
+            const name=prefix?prefix+'/'+item.name:item.name;
+            assertObjectPath(name);
+            if(seen.has(name))throw Error('Duplicate CIVIL Storage listing entry');
+            seen.add(name);
+            if(++scanned>MAX_OBJECTS)throw Error('CIVIL Storage bucket exceeds the export limit');
+            if(name===METADATA_NAME)throw Error('CIVIL Storage bucket contains the reserved metadata name');
+            if(item.id===null&&item.metadata===null){pending.push(name);continue;}
+            if(typeof item.id!=='string'||!item.id||!item.metadata)throw Error('Invalid CIVIL Storage listing entry');
+            const size=item.metadata.size;
+            if(!Number.isSafeInteger(size)||size<0)throw Error('Invalid CIVIL Storage listing size');
+            if(size>MAX_OBJECT_BYTES)throw Error('CIVIL Storage object exceeds the export size limit');
+            objects.push({name,size,contentType:String(item.metadata.mimetype??'application/octet-stream').slice(0,120)});
+          }
+          if(page.length<listLimit)break;
+          offset+=page.length;
         }
-        if(page.length<listLimit)break;
-        offset+=page.length;
-        if(objects.length>MAX_OBJECTS)throw Error('CIVIL Storage bucket exceeds the export limit');
-      }
-      const seen=new Set();
-      for(const object of objects){
-        if(object.name===METADATA_NAME)throw Error('CIVIL Storage bucket contains the reserved metadata name');
-        assertObjectPath(object.name);
-        if(seen.has(object.name))throw Error('Duplicate CIVIL Storage listing entry');
-        seen.add(object.name);
-        if(object.size>MAX_OBJECT_BYTES)throw Error('CIVIL Storage object exceeds the export size limit');
       }
       objects.sort((a,b)=>a.name<b.name?-1:a.name>b.name?1:0);
       return objects;
@@ -86,7 +87,7 @@ function createStorageClient({url,key,fetch:fetchImpl=fetch,bucket='civil-media'
     async upload(name,bytes,contentType){
       assertObjectPath(name);
       if(!Buffer.isBuffer(bytes))throw Error('CIVIL Storage upload requires bytes');
-      await call('POST',objectPath(name),bytes,{headers:{'Content-Type':contentType||'application/octet-stream','x-upsert':'true'}});
+      await call('POST',objectPath(name),bytes,{headers:{'Content-Type':contentType||'application/octet-stream','x-upsert':'false'}});
       return true;
     },
   };
@@ -97,6 +98,7 @@ function createStorageClient({url,key,fetch:fetchImpl=fetch,bucket='civil-media'
 // including the metadata object — with the standard verified pack format.
 async function exportBucketToDirectory(client,{stagingDir,now=new Date().toISOString()}){
   const objects=await client.listObjects();
+  if(objects.reduce((sum,object)=>sum+object.size,0)>MAX_TOTAL_BYTES)throw Error('CIVIL Storage export exceeds the total size limit');
   let total=0;
   const metadata={format:'CIVIL-STORAGE-METADATA-1',exportedAt:now,objects:{}};
   for(const object of objects){
@@ -107,11 +109,13 @@ async function exportBucketToDirectory(client,{stagingDir,now=new Date().toISOSt
     const segments=assertObjectPath(object.name);
     const target=path.join(stagingDir,...segments);
     await fs.mkdir(path.dirname(target),{recursive:true,mode:0o700});
-    await fs.writeFile(target,bytes,{mode:0o600});
+    await fs.writeFile(target,bytes,{mode:0o600,flag:'wx'});
     metadata.objects[object.name]={contentType:object.contentType};
   }
   const metadataTarget=path.join(stagingDir,METADATA_NAME);
-  await fs.writeFile(metadataTarget,JSON.stringify(metadata),{mode:0o600});
+  // Detect listing drift; this does not replace a quiesced database/Storage snapshot.
+  if(JSON.stringify(await client.listObjects())!==JSON.stringify(objects))throw Error('CIVIL Storage listing changed during export');
+  await fs.writeFile(metadataTarget,JSON.stringify(metadata),{mode:0o600,flag:'wx'});
   return {objects:objects.length,bytes:total,metadataName:METADATA_NAME};
 }
 
@@ -144,11 +148,15 @@ async function restoreBucketFromPack(client,{packPath,expectedPaths=undefined,sk
       }
       return names;
     };
-    const names=(await walk('')).filter(name=>name!==METADATA_NAME);
+    const names=(await walk('')).filter(name=>name!==METADATA_NAME).sort();
+    if(metadata&&JSON.stringify(Object.keys(metadata.objects).sort())!==JSON.stringify(names))throw Error('Storage metadata and pack paths differ');
+    if((await client.listObjects()).length!==0)throw Error('Restore target bucket must be empty');
     for(const name of names){
       const bytes=await fs.readFile(path.join(isolated,name));
       await client.upload(name,bytes,metadata?.objects?.[name]?.contentType);
+      if(!bytes.equals(await client.download(name)))throw Error('Restored Storage object bytes differ');
     }
+    if(JSON.stringify((await client.listObjects()).map(o=>o.name).sort())!==JSON.stringify(names))throw Error('Restored Storage inventory differs');
     return {objects:names.length,metadata:metadata?Object.keys(metadata.objects).length:0};
   }finally{
     if(isolated)await fs.rm(isolated,{recursive:true,force:true}).catch(()=>{});

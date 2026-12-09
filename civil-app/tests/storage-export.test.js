@@ -22,8 +22,14 @@ async function fakeStorage(objects,sizeOverride=undefined){
     const u=String(url);
     if(u.endsWith('/object/list/civil-media')){
       const body=JSON.parse(init.body),offset=body.offset||0;
-      const names=[...objects.keys()].sort().slice(offset,offset+(body.limit||1000));
-      return ok(JSON.stringify(names.map(name=>({name,metadata:{size:sizeOverride?.get(name)??objects.get(name).bytes.length,mimetype:objects.get(name).contentType}}))));
+      const entries=new Map(),prefix=body.prefix?body.prefix+'/':'';
+      for(const [name,object] of objects){
+        if(!name.startsWith(prefix))continue;
+        const remaining=name.slice(prefix.length),[first,...rest]=remaining.split('/');
+        entries.set(first,rest.length?{name:first,id:null,metadata:null}:{name:first,id:'fixture-'+name,metadata:{size:sizeOverride?.get(name)??object.bytes.length,mimetype:object.contentType}});
+      }
+      const page=[...entries.values()].sort((a,b)=>a.name.localeCompare(b.name)).slice(offset,offset+(body.limit||1000));
+      return ok(JSON.stringify(page));
     }
     const m=/\/object\/civil-media\/(.+)$/.exec(u);
     const name=m[1].split('/').map(decodeURIComponent).join('/');
@@ -57,7 +63,7 @@ test('export paginates the listing, verifies each object against its metadata an
   const client=createStorageClient({url:'http://127.0.0.1:54321',key:'service-key-for-tests-0001',fetch:storage,listLimit:2});
   const staging=file('staging');
   await fs.mkdir(staging,{mode:0o700});
-  // limit 2 forces three listing pages across the three objects.
+  // limit 2 forces pagination at the root and within the case folder.
   const listed=await client.listObjects();
   assert.equal(listed.length,3);
   const again=await client.listObjects();
@@ -107,6 +113,9 @@ test('restore uploads only content objects with their recorded content types and
   assert.equal(live.get('case/'+OWNER_CASE+'/photo.bin').bytes.length,20000);
   assert.equal(live.get('case/'+OWNER_CASE+'/photo.bin').contentType,'image/webp');
   assert.equal(live.has(METADATA_NAME),false);
+  const before=Buffer.from(live.get('case/'+OWNER_CASE+'/photo.bin').bytes);
+  await assert.rejects(restoreBucketFromPack(target,{packPath:file('packed')}),/must be empty/);
+  assert.deepEqual(live.get('case/'+OWNER_CASE+'/photo.bin').bytes,before);
   // Consistency over the exported universe passes with real owners.
   verifyStorageConsistency({paths:['case/'+OWNER_CASE+'/photo.bin'],caseIds:[OWNER_CASE],profileIds:[OWNER_PROFILE]});
   verifyStorageConsistency({paths:['avatar/'+OWNER_PROFILE+'/a.bin'],caseIds:[OWNER_CASE],profileIds:[OWNER_PROFILE]});
