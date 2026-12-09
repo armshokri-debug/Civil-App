@@ -11,7 +11,7 @@ const {packStorage,unpackStorage,assertObjectPath}=require('../scripts/core/back
 async function sandbox(t){
   const dir=await fs.mkdtemp(path.join(os.tmpdir(),'civil-storage-test-'));
   t.after(()=>fs.rm(dir,{recursive:true,force:true}));
-  return file=name=>path.join(dir,name);
+  return name=>path.join(dir,name);
 }
 
 const FIXTURE={

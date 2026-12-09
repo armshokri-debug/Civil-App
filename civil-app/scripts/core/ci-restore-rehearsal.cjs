@@ -89,4 +89,10 @@ async function main(){
   finally{await fs.rm(dir,{recursive:true,force:true});}
  }
 }
-main().catch(error=>{const code=typeof error?.status==='number'?'command-exit-'+error.status:typeof error?.code==='string'&&/^[A-Z0-9_]+$/.test(error.code)?error.code:'check-failed';console.error('FAIL CIVIL isolated backup/restore acceptance: phase='+phase+' code='+code);process.exitCode=1;});
+main().catch(error=>{
+  const code=typeof error?.status==='number'?'command-exit-'+error.status:typeof error?.code==='string'&&/^[A-Z0-9_]+$/.test(error.code)?error.code:'check-failed';
+  // Print a sanitized root-cause message: printable ASCII only, no row data.
+  const message=typeof error?.message==='string'&&/^[\x20-\x7E]{1,200}$/.test(error.message)?' message="'+error.message+'"':'';
+  console.error('FAIL CIVIL isolated backup/restore acceptance: phase='+phase+' code='+code+message);
+  process.exitCode=1;
+});

@@ -4,6 +4,7 @@
 // unpacks them into an isolated destination with full path/size/hash
 // verification. No network, provider or service credentials; no overwrite.
 const fs=require('node:fs/promises');
+const streams=require('node:fs');
 const path=require('node:path');
 const crypto=require('node:crypto');
 const {pipeline}=require('node:stream/promises');
@@ -29,7 +30,7 @@ function assertObjectPath(value){
 
 async function sha256File(file){
   const hash=crypto.createHash('sha256');
-  for await(const chunk of fs.createReadStream(file))hash.update(chunk);
+  for await(const chunk of streams.createReadStream(file))hash.update(chunk);
   return hash.digest('hex');
 }
 
@@ -62,12 +63,12 @@ async function packStorage(sourceDir,outputPath){
   const temporaryParent=await fs.mkdtemp(path.join(path.dirname(destination),'.civil-storage-'));
   try{
     const temporary=path.join(temporaryParent,'payload');
-    const out=fs.createWriteStream(temporary,{flags:'wx',mode:0o600});
+    const out=streams.createWriteStream(temporary,{flags:'wx',mode:0o600});
     let failure=null;out.on('error',error=>{failure=error;});
     const wait=()=>new Promise((resolve,reject)=>{out.once('drain',resolve);out.once('error',reject);});
     const put=async buffer=>{if(!out.write(buffer)&&!failure)await wait();};
     const copy=async file=>{
-      const read=fs.createReadStream(file);
+      const read=streams.createReadStream(file);
       read.on('error',error=>out.destroy(error));
       for await(const piece of read){
         if(failure)break;
@@ -127,7 +128,7 @@ async function unpackStorage(sourceFile,destination,{expectedPaths}={}){
       const hash=crypto.createHash('sha256');
       let written=0;
       const read=handle.createReadStream({start:dataStart+object.offset,end:dataStart+object.offset+object.size-1,autoClose:false});
-      const write=fs.createWriteStream(target,{flags:'wx',mode:0o600});
+      const write=streams.createWriteStream(target,{flags:'wx',mode:0o600});
       await pipeline(read,async function*(source){
         for await(const chunk of source){hash.update(chunk);written+=chunk.length;yield chunk;}
       },write);

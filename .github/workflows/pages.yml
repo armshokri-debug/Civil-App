@@ -32,6 +32,10 @@ jobs:
         run: |
           npm ci
           node scripts/verify-assets.mjs
+          # Concise failure report for the operational components, then the
+          # full suite. No live credentials or hosted resources in either.
+          set -o pipefail
+          node --test tests/backup-job.test.js tests/backup-rotate.test.js tests/backup-storage.test.js tests/monitor.test.js tests/supervisor.test.js 2>&1 | grep -E '^(not ok|ok|# (tests|pass|fail))|error:|code:|expected|actual|operator' | head -n 120
           npm test
           npm run build -- --base=./
           test -f dist/index.html

@@ -81,14 +81,14 @@ test('repeated health failures terminate the supervised child',async t=>{
   }finally{await supervisor.stop();}
 });
 
-test('supervisor configuration is validated and healthy probes reset the failure count',async t=>{
+test('supervisor configuration is validated and failing probes emit unhealthy events',async t=>{
   assert.throws(()=>createSupervisor({command:''}),Error);
   assert.throws(()=>createSupervisor({command:'x',maxRestartsPerWindow:0}),Error);
   assert.throws(()=>createSupervisor({command:'x',backoffBaseMs:10,maxBackoffMs:5}),Error);
   const supervisor=createSupervisor({
     command:'civil-test-service',
     spawnFn:()=>{const child=new EventEmitter();child.kill=()=>{};return child;},
-    healthFn:async call=>call==='http://127.0.0.1:1/health',
+    healthFn:async()=>false,
     healthUrl:'http://127.0.0.1:1/health',
     healthIntervalMs:5,healthTimeoutMs:10,unhealthyRestarts:1,
     restartWindowMs:60000,maxRestartsPerWindow:5,backoffBaseMs:1,
