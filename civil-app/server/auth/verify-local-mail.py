@@ -10,6 +10,7 @@ import subprocess
 import sys
 import time
 import tomllib
+import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
@@ -80,8 +81,15 @@ def run():
             def redirect_request(self,*args,**kwargs):
                 return None
         gateway_opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),RejectRedirect())
-        with gateway_opener.open(url,timeout=5) as response:
-            require(response.status==200 and response.read(len(expected)+1)==expected,"auth-template-content-"+kind.lower())
+        # Preserve the configured virtual host while pinning the connection to
+        # the peer IP verified against the disposable Docker network.
+        request=urllib.request.Request(url,headers={"Host":target.netloc})
+        try:
+            with gateway_opener.open(request,timeout=5) as response:
+                require(response.status==200 and response.read(len(expected)+1)==expected,"auth-template-content-"+kind.lower())
+        except urllib.error.HTTPError as error:
+            raise RuntimeError("auth-template-http-"+kind.lower()+"-"+str(error.code)) from None
+        print("PASS CIVIL exact served template "+kind.lower(),flush=True)
     bindings=mail["NetworkSettings"]["Ports"].get("1025/tcp") or []
     require(any(x.get("HostPort")=="54325" for x in bindings),"smtp-probe-port-not-published")
     raw=next((status[k] for k in ("MAILPIT_URL","mailpit_url","INBUCKET_URL","inbucket_url","LOCAL_SMTP_URL","local_smtp_url") if status.get(k)),None)
@@ -103,8 +111,11 @@ def run():
     opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect())
     address=endpoint.scheme+"://"+endpoint.netloc+"/api/v1/messages?limit=100"
     for _ in range(40):
-        with opener.open(address,timeout=5) as response:
-            data=json.load(response)
+        try:
+            with opener.open(address,timeout=5) as response:
+                data=json.load(response)
+        except urllib.error.HTTPError as error:
+            raise RuntimeError("mail-capture-http-"+str(error.code)) from None
         rows=data.get("messages") or []
         if any(m.get("Subject")==msg["Subject"] and any(a.get("Address")==recipient for a in (m.get("To") or [])) for m in rows):
             print("PASS CIVIL running Auth email settings, local SMTP route and independent captured SMTP probe")
