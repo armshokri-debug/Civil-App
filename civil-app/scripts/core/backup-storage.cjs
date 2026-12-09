@@ -98,11 +98,14 @@ async function unpackStorage(sourceFile,destination,{expectedPaths}={}){
   const handle=await fs.open(sourceFile,'r');
   let staged=null;
   try{
-    const header=await readLine(handle,MAGIC.length+MANIFEST_LIMIT+1,0);
-    if(header.toString('ascii')!==FORMAT)throw Error('Unrecognized Storage component header');
-    const manifest=JSON.parse((await readLine(handle,MANIFEST_LIMIT+1,MAGIC.length)).toString('utf8'));
+    const magicLine=await readLine(handle,MAGIC.length+MANIFEST_LIMIT+1,0);
+    if(magicLine.toString('ascii')!==FORMAT)throw Error('Unrecognized Storage component header');
+    const manifestLine=await readLine(handle,MANIFEST_LIMIT+1,MAGIC.length);
+    const manifest=JSON.parse(manifestLine.toString('utf8'));
     if(manifest?.format!==FORMAT||!Array.isArray(manifest.objects))throw Error('Invalid Storage component manifest');
-    const dataStart=MAGIC.length+header.length+1;
+    // Data begins after the magic line's newline and the manifest line's
+    // newline, not after the magic text itself.
+    const dataStart=MAGIC.length+manifestLine.length+1;
     const seen=new Set();
     let expected=0;
     for(const object of manifest.objects){
