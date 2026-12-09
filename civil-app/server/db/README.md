@@ -29,11 +29,11 @@ Part 2 (hardening package):
 
 ## Continuous acceptance and evidence boundary
 
-The current CI applies the proposal to a disposable PostgreSQL 17 fixture, runs authorization/lifecycle/concurrency acceptance, rehearses encrypted `pg_dump` and isolated `pg_restore`, and executes the fixture-only rollback assertions. The separate local Supabase workflow uses pinned CLI 3.2.0, a fresh unlinked stack and local-only endpoints; its baseline and hardening suites apply the versioned migration in `migrations/20261209103217_civil_foundation.sql` and exercise actual local Auth/JWT, PostgREST, Storage and Realtime behavior. The migration body is checked against `proposals/foundation.sql` by `tests/migration-sync.test.js`.
+The current CI applies the proposal to a disposable PostgreSQL 17 fixture, runs authorization/lifecycle/concurrency acceptance, rehearses encrypted `pg_dump` plus a real Storage object pack (bucket-style paths, per-object digests) restored in isolation with full inventory comparison, and executes the fixture-only rollback assertions. The separate local Supabase workflow uses pinned CLI 3.2.0, a fresh unlinked stack and local-only endpoints; its baseline and hardening suites apply the versioned migration in `migrations/20261209103217_civil_foundation.sql` and exercise actual local Auth/JWT, PostgREST, Storage and Realtime behavior. The migration body is checked against `proposals/foundation.sql` by `tests/migration-sync.test.js`.
 
 At parent checkpoint `a2bdf2bd3455fa577a197b5b5dadd636dee64f19`, CI run 48248595395 passed the disposable PostgreSQL/restore/rollback and both local Supabase suites. Deployment was skipped. That run predates the versioned-migration refactor in this branch; the current branch needs its own checks before the migration is considered validated.
 
-These are isolated synthetic results only. They do not verify any hosted target, actual mail provider delivery, production backup schedule/key custody, or export/restore of real Storage object bytes. Do not describe them as production acceptance.
+These are isolated synthetic results only. They do not verify any hosted target, actual mail provider delivery, hosted backup schedule/key custody, or export/restore of hosted Storage object bytes (the rehearsal packs and restores local fixture object files only). Do not describe them as production acceptance.
 
 ## Rollback
 

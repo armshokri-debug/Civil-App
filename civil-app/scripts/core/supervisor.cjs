@@ -1,0 +1,117 @@
+'use strict';
+// Process supervision for the loopback CIVIL invitation service: a bounded
+// restart budget with exponential backoff, optional loopback health polling,
+// and a latched state once the budget is exhausted (operator escalation is
+// required after a latch; the supervisor never gives up silently). Spawn and
+// health dependencies are injected so the supervisor is testable without the
+// real service, its secrets or any hosted resource.
+const {spawn}=require('node:child_process');
+const {setTimeout}=require('node:timers');
+
+function defaultSchedule(fn,ms){
+  const timer=setTimeout(fn,ms);
+  return()=>clearTimeout(timer);
+}
+
+function createSupervisor({
+  command,args=[],env=undefined,cwd=undefined,
+  healthUrl=undefined,healthIntervalMs=5000,healthTimeoutMs=2000,unhealthyRestarts=2,
+  restartWindowMs=60000,maxRestartsPerWindow=5,backoffBaseMs=1000,maxBackoffMs=30000,
+  spawnFn=spawn,healthFn=undefined,schedule=defaultSchedule,now=()=>Date.now(),log=()=>{},
+}={}){
+  if(typeof command!=='string'||!command)throw Error('Supervisor requires a command');
+  if(!Array.isArray(args)||args.some(a=>typeof a!=='string'))throw Error('Supervisor arguments must be strings');
+  for(const [name,value,limit] of [['healthIntervalMs',healthIntervalMs,60000],['healthTimeoutMs',healthTimeoutMs,30000],['restartWindowMs',restartWindowMs,3600000]]){
+    if(!Number.isSafeInteger(value)||value<1||value>limit)throw Error('Invalid supervisor '+name);
+  }
+  for(const [name,value,limit] of [['unhealthyRestarts',unhealthyRestarts,10],['maxRestartsPerWindow',maxRestartsPerWindow,60]]){
+    if(!Number.isSafeInteger(value)||value<1||value>limit)throw Error('Invalid supervisor '+name);
+  }
+  for(const [name,value] of [['backoffBaseMs',backoffBaseMs],['maxBackoffMs',maxBackoffMs]]){
+    if(!Number.isSafeInteger(value)||value<1||value>600000)throw Error('Invalid supervisor '+name);
+  }
+  if(backoffBaseMs>maxBackoffMs)throw Error('Invalid supervisor backoff');
+  if(healthUrl!==undefined&&typeof healthUrl!=='string')throw Error('Invalid supervisor health URL');
+  const checkHealth=healthFn||(healthUrl?url=>fetch(url,{signal:AbortSignal.timeout(healthTimeoutMs)}).then(r=>r.ok):null);
+
+  let child=null,stopped=false,latched=null,state='stopped',restarts=0,windowStart=now(),unhealthy=0,restartTimer=null,healthTimer=null;
+  const events=[];
+  const emit=(event,detail)=>{
+    const entry={event,at:now(),...(detail||{})};
+    events.push(entry);if(events.length>1000)events.shift();
+    try{log(entry);}catch{/* operator logging must never crash supervision */}
+  };
+
+  const scheduleRestart=reason=>{
+    if(stopped||latched)return;
+    if(now()-windowStart>restartWindowMs){windowStart=now();restarts=0;}
+    restarts++;
+    if(restarts>maxRestartsPerWindow){
+      state='latched';latched=reason;
+      emit('latch',{reason,restartsInWindow:restarts});
+      return;
+    }
+    const backoff=Math.min(maxBackoffMs,backoffBaseMs*2**(restarts-1));
+    state='restarting';
+    emit('backoff',{reason,milliseconds:backoff});
+    restartTimer=schedule(()=>{restartTimer=null;if(!stopped&&!latched)start(reason);},backoff);
+  };
+
+  const start=reason=>{
+    if(stopped||latched)return;
+    emit('start',{reason,attempt:restarts});
+    let proc;
+    try{proc=spawnFn(command,args,{env,cwd,stdio:'ignore'});}
+    catch{emit('spawn-error',{});scheduleRestart('spawn-error');return;}
+    child=proc;state='running';unhealthy=0;
+    let settled=false;
+    const settle=(code,signal)=>{
+      if(settled||child!==proc)return;
+      settled=true;child=null;
+      emit('exit',{code:typeof code==='number'?code:undefined,signal:typeof signal==='string'?signal:undefined});
+      if(!stopped&&!latched)scheduleRestart('exit');
+    };
+    proc.on('exit',settle);
+    proc.on('close',settle);
+    proc.on('error',()=>settle(undefined,undefined));
+  };
+
+  const healthLoop=()=>{
+    if(stopped||latched||!checkHealth)return;
+    healthTimer=schedule(async()=>{
+      healthTimer=null;
+      try{
+        if(await checkHealth(healthUrl))unhealthy=0;
+        else throw Error('unhealthy');
+      }catch{
+        unhealthy++;
+        emit('unhealthy',{consecutive:unhealthy});
+        if(unhealthy>=unhealthyRestarts&&child){
+          emit('health-restart',{consecutive:unhealthy});
+          child.kill('SIGTERM');
+        }
+      }finally{
+        if(!stopped&&!latched)healthLoop();
+      }
+    },healthIntervalMs);
+  };
+
+  start('initial');
+  healthLoop();
+
+  return {
+    on(name,listener){if(name==='event')log=listener;},
+    status(){return {state,latched,restarts,unhealthy};},
+    events(){return events.slice();},
+    async stop(){
+      if(stopped)return;
+      stopped=true;state='stopped';
+      if(restartTimer){restartTimer();restartTimer=null;}
+      if(healthTimer){healthTimer();healthTimer=null;}
+      if(child){child.kill('SIGTERM');child=null;}
+      await new Promise(resolve=>setTimeout(resolve,0));
+    },
+  };
+}
+
+module.exports={createSupervisor};

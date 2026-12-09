@@ -19,10 +19,10 @@ Status: **ISOLATED ACCEPTANCE PASS / HOSTED RELEASE HOLD**.
 | Auth and email | Confirmation/recovery configuration, authorized test mailbox, verified sender/domain, inbox acceptance, safe token handling and redacted logs | HOLD |
 | API and abuse | Trusted TLS proxy, per-IP controls, bounded timeouts/body, service/process limits, database quota and incident monitoring tested together | HOLD |
 | Data security | Hosted RLS, private Storage limits and Realtime isolation; positive and cross-account negative checks | HOLD |
-| Backup and recovery | Scheduled encrypted CIVIL backup including actual Storage object bytes, approved retention/key custody, isolated restore and owner-approved RPO/RTO | HOLD |
+| Backup and recovery | Scheduled encrypted CIVIL backup including actual Storage object bytes, approved retention/key custody, isolated restore and owner-approved RPO/RTO | Component-level PASS (isolated) / Hosted schedule HOLD — encrypted database+real-object Storage bundles, retention rule, restore-verification records, supervision and monitoring are implemented and CI-rehearsed (`scripts/core/backup-*`, `restore-drill.cjs`, `supervisor.cjs`, `monitor.cjs`); hosted bucket export, hosted schedule, key custody and off-host storage remain operator work |
 | Qeshm pilot | Synthetic role journeys, field-device/network acceptance, support and stop-pilot procedure; signed owner go/no-go | HOLD |
 
-The repository has a versioned baseline at `db/migrations/20261209103217_civil_foundation.sql` and a read-only guard at `db/preflight/fresh-target.sql`. The migration is for a fresh dedicated target only; there is no Auth-user backfill. The first-admin bootstrap procedure is not yet implemented. CI's Storage fixture is synthetic bytes, not a real bucket export. See [`PRODUCTION-READINESS.md`](PRODUCTION-READINESS.md) for the deployment architecture, migration procedure, recovery limits and Qeshm acceptance matrix.
+The repository has a versioned baseline at `db/migrations/20261209103217_civil_foundation.sql` and a read-only guard at `db/preflight/fresh-target.sql`. The migration is for a fresh dedicated target only; there is no Auth-user backfill. The first-admin bootstrap procedure is not yet implemented. CI's Storage rehearsal uses real fixture object files with bucket-style paths, not an export of a hosted bucket. See [`PRODUCTION-READINESS.md`](PRODUCTION-READINESS.md) for the deployment architecture, migration procedure, recovery limits and Qeshm acceptance matrix.
 
 ## Target preflight and owner handoff
 
