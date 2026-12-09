@@ -93,6 +93,15 @@ jobs:
           for file in civil-app/server/db/tests/auth-fixture.sql civil-app/server/db/proposals/foundation.sql civil-app/server/db/tests/acceptance.sql; do
             docker exec -i "$DB_CONTAINER" psql -X -U postgres -d civil_fixture -v ON_ERROR_STOP=1 < "$file"
           done
+      - name: Prove the one-shot first-administrator bootstrap on the fixture
+        env:
+          DB_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -eu
+          test -n "$DB_CONTAINER"
+          for file in civil-app/server/db/bootstrap/first-admin.sql civil-app/server/db/tests/bootstrap-check.sql; do
+            docker exec -i "$DB_CONTAINER" psql -X -U postgres -d civil_fixture -v ON_ERROR_STOP=1 < "$file"
+          done
       - uses: actions/setup-node@v4
         with:
           node-version: '22'

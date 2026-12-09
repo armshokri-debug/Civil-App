@@ -6,7 +6,26 @@
 // or production credential is accepted here. Report only fixed phases and
 // inventory categories, never row contents or SQL dump text.
 const crypto=require('node:crypto');
-const {unpackStorage}=require('./backup-storage.cjs');
+const {unpackStorage,assertObjectPath}=require('./backup-storage.cjs');
+
+const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+// Database/Storage consistency: every recovered object must live in the
+// case/avatar namespace and reference a case or profile that still exists in
+// the restored database — no orphaned objects, no foreign namespaces.
+function verifyStorageConsistency({paths,caseIds=[],profileIds=[]}){
+  if(!Array.isArray(paths))throw Error('Invalid Storage consistency facts');
+  const cases=new Set(caseIds),profiles=new Set(profileIds);
+  for(const objectPath of paths){
+    const segments=assertObjectPath(objectPath);
+    const [kind,owner]=segments;
+    if(kind!=='case'&&kind!=='avatar')throw Error('Unexpected Storage object outside the case/avatar namespace');
+    if(!UUID.test(owner))throw Error('Storage object owner is not a case or profile identifier');
+    const owners=kind==='case'?cases:profiles;
+    if(!owners.has(owner))throw Error('Storage object references a missing database owner');
+  }
+  return {checked:paths.length};
+}
 
 // Include every application-owned relation, not a hard-coded list that can
 // silently omit newly integrated message/invitation tables. Fixture only.
@@ -58,4 +77,4 @@ async function verifyStorageComponent(packedFile,destination,{expectedPaths}={})
  return {objects:result.objects,paths:Array.isArray(expectedPaths)?expectedPaths.length:result.objects};
 }
 
-module.exports={tables,fingerprint,schema,compareInventory,checkAuthorization,verifyStorageComponent};
+module.exports={tables,fingerprint,schema,compareInventory,checkAuthorization,verifyStorageComponent,verifyStorageConsistency};

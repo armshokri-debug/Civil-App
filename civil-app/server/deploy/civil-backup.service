@@ -1,0 +1,19 @@
+# Scheduled encrypted CIVIL recovery point. Environment file carries the
+# backup identity, target and key material (0600, root:civil); the service is
+# oneshot so a failed run never blocks the timer. Weekly drill unit runs the
+# same cycle with CIVIL_BACKUP_DRILL=1 to produce a digest-bound verification
+# record; retention only prunes older recovery points once that record exists.
+[Unit]
+Description=CIVIL encrypted recovery point
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=civil
+Group=civil
+EnvironmentFile=/etc/civil/backup.env
+WorkingDirectory=/opt/civil/civil-app
+ExecStart=/usr/bin/node scripts/core/backup-job.cjs
+NoNewPrivileges=true
+PrivateTmp=true

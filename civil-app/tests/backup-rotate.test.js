@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {createRequire} from 'node:module';
 const require=createRequire(import.meta.url);
-const {scanPoints,planRetention,applyRetention,VERIFIED_FORMAT}=require('../scripts/core/backup-rotate.cjs');
+const {scanPoints,planRetention,applyRetention,computeBundleDigest,markRecoveryFailure,VERIFIED_FORMAT,FAILED_FORMAT}=require('../scripts/core/backup-rotate.cjs');
 
 const NAMES=['civil-backup-20261208T100000Z-old','civil-backup-20261208T110000Z-mid','civil-backup-20261208T120000Z-new','civil-backup-20261208T130000Z-newest'];
 // 'civil-backup-' ends at index 12, the 16-char timestamp spans 13-28, and
@@ -25,6 +25,10 @@ test('older recovery points are prunable only once a newer point passed an isola
   assert.deepEqual(planRetention(newestUnverified,{maxKeep:2}).prune,plan.prune);
   // The newest point is never a prune candidate.
   assert.ok(!planRetention(points,{maxKeep:1}).prune.includes(NAMES[3]));
+  // A failed recovery point never unblocks older points.
+  const failedNewest=points.map((p,i)=>({...p,failed:i===0}));
+  assert.deepEqual(planRetention(failedNewest,{maxKeep:1}).prune,[]);
+  assert.deepEqual(planRetention(failedNewest,{maxKeep:1}).blocked,[NAMES[3]]);
 });
 
 test('retention always keeps at least one recovery point and blocks incomplete bundles',()=>{
@@ -36,11 +40,13 @@ test('retention always keeps at least one recovery point and blocks incomplete b
   assert.deepEqual(plan.prune,['civil-backup-20261208T110000Z-mid']);
 });
 
-async function makeBundle(parent,name,{complete=true,verified=false}={}){
+async function makeBundle(parent,name,{complete=true,verified=false,failed=false,tamper=false}={}){
   const dir=path.join(parent,name);
   await fs.mkdir(dir,{recursive:true,mode:0o700});
   if(complete)for(const file of ['database.enc','storage.enc','manifest.enc'])await fs.writeFile(path.join(dir,file),name,{mode:0o600});
-  if(verified)await fs.writeFile(path.join(dir,'restore-verified.json'),JSON.stringify({format:VERIFIED_FORMAT,backupId:name.slice(30),verdict:'pass'}),{mode:0o600});
+  if(verified)await fs.writeFile(path.join(dir,'restore-verified.json'),JSON.stringify({format:VERIFIED_FORMAT,backupId:name.slice(30),verdict:'pass',bundleDigest:await computeBundleDigest(dir)}),{mode:0o600});
+  if(failed)await markRecoveryFailure(dir,{reason:'fixture'});
+  if(tamper)await fs.appendFile(path.join(dir,'database.enc'),'tampered');
   return dir;
 }
 
@@ -62,16 +68,37 @@ test('applyRetention removes only matching, complete, unblocked bundles',async t
   assert.equal((await fs.readdir(parent)).length,4);
 });
 
-test('scanPoints classifies completeness and verification from the filesystem',async t=>{
-  const parent=await fs.mkdtemp(path.join(os.tmpdir(),'civil-rotate-scan-'));
+test('digest-bound records: a tampered bundle loses its verification and keeps every valid point',async t=>{
+  const parent=await fs.mkdtemp(path.join(os.tmpdir(),'civil-rotate-digest-'));
   t.after(()=>fs.rm(parent,{recursive:true,force:true}));
-  await makeBundle(parent,NAMES[0],{verified:true});
-  await makeBundle(parent,NAMES[1],{complete:false});
-  await fs.mkdir(path.join(parent,'unrelated-dir'));
+  for(const [index,name] of NAMES.entries())await makeBundle(parent,name,{verified:index>=1});
+  // Tamper with the newest verified bundle: its digest no longer matches.
+  await makeBundle(parent,NAMES[3],{tamper:true});
   const points=await scanPoints(parent);
-  assert.deepEqual(points.map(p=>p.name),[NAMES[1],NAMES[0]]);
-  assert.equal(points[0].complete,false);
-  assert.equal(points[0].record,null);
-  assert.equal(points[1].complete,true);
-  assert.equal(points[1].record?.verdict,'pass');
+  assert.equal(points.find(p=>p.name===NAMES[3]).record,null);
+  // No newer verified point remains, so nothing at all may be pruned.
+  const report=await applyRetention(parent,{maxKeep:1});
+  assert.deepEqual(report.pruned,[]);
+  assert.equal((await fs.readdir(parent)).filter(n=>n.startsWith('civil-backup-')).length,4);
+});
+
+test('a failed recovery point is recorded, blocked from pruning, and never unblocks older points',async t=>{
+  const parent=await fs.mkdtemp(path.join(os.tmpdir(),'civil-rotate-failed-'));
+  t.after(()=>fs.rm(parent,{recursive:true,force:true}));
+  for(const [index,name] of NAMES.entries())await makeBundle(parent,name,{verified:index>=1});
+  // Interrupted recovery on the newest verified point.
+  await markRecoveryFailure(path.join(parent,NAMES[3]),{reason:'fixture drill failure'});
+  const points=await scanPoints(parent);
+  const newest=points.find(p=>p.name===NAMES[3]);
+  assert.equal(newest.failed,true);
+  assert.equal(newest.record,null);
+  // The failed point itself and every older point are kept.
+  const report=await applyRetention(parent,{maxKeep:1});
+  assert.deepEqual(report.pruned,[]);
+  assert.ok(report.blocked.includes(NAMES[3]));
+  // Failure reasons are redacted to printable ASCII.
+  await markRecoveryFailure(path.join(parent,NAMES[2]),{reason:'bad\x00reason\n'});
+  const marker=JSON.parse(await fs.readFile(path.join(parent,NAMES[2],'restore-failed.json'),'utf8'));
+  assert.equal(marker.format,FAILED_FORMAT);
+  assert.equal(marker.reason,'unspecified');
 });

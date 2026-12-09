@@ -10,7 +10,7 @@ const assert=require('node:assert/strict');
 const {createBundle,recoverBundle}=require('./backup-bundle.cjs');
 const {packStorage}=require('./backup-storage.cjs');
 const drill=require('./restore-drill.cjs');
-const {scanPoints,VERIFIED_FORMAT}=require('./backup-rotate.cjs');
+const {scanPoints,computeBundleDigest,VERIFIED_FORMAT}=require('./backup-rotate.cjs');
 const {evaluateFacts}=require('./monitor.cjs');
 const container=process.env.DB_CONTAINER;
 if(process.env.GITHUB_ACTIONS!=='true'||!container||!/^[a-f0-9]{64}$/.test(container))throw Error('Disposable GitHub service container required');
@@ -18,8 +18,9 @@ const run=(args,options={})=>execFileSync('docker',['exec','-i',container,...arg
 const query=(db,sql)=>run(['psql','-X','-qAt','-v','ON_ERROR_STOP=1','-U','postgres','-d',db,'-c',sql],{encoding:'utf8'}).trim();
 const source='civil_fixture',target='civil_restore_fixture';
 // Real object files and bucket-style paths (fixture content) exercise the
-// actual Storage pack/unpack path, not a single opaque blob.
-const objectPaths=[
+// actual Storage pack/unpack path; owner identifiers come from the fixture
+// database so the consistency check is meaningful, not decorative.
+let objectPaths=[
  'case/00000000-0000-4000-8000-000000000001/photo.bin',
  'case/00000000-0000-4000-8000-000000000001/notes.txt',
  'avatar/00000000-0000-4000-8000-000000000002/avatar.bin',
@@ -46,6 +47,13 @@ async function main(){
   phase='source-inventory';
   const before=drill.fingerprint(query,source),beforeSchema=drill.schema(query,source);
   assert.ok(Object.keys(before).length>=6,'missing foundation relations');
+  const caseIds=JSON.parse(query(source,`select coalesce(jsonb_agg(id::text order by id),'[]')::text from public.civil_cases`));
+  const profileIds=JSON.parse(query(source,`select coalesce(jsonb_agg(id::text order by id),'[]')::text from public.civil_profiles`));
+  if(caseIds.length&&profileIds.length)objectPaths=[
+   'case/'+caseIds[0]+'/photo.bin',
+   'case/'+caseIds[0]+'/notes.txt',
+   'avatar/'+profileIds[0]+'/avatar.bin',
+  ];
   phase='database-dump';
   const dump=run(['pg_dump','-U','postgres','-d',source,'--format=custom']);
   assert.ok(dump.length>0);
@@ -76,11 +84,12 @@ async function main(){
   phase='verify-storage-objects';
   await drill.verifyStorageComponent(file('recovered/storage'),file('storage-restored'),{expectedPaths:objectPaths});
   for(const rel of objectPaths)assert.deepEqual(await fs.readFile(path.join(file('storage-restored'),rel)),await fs.readFile(path.join(storageDir,rel)));
+  drill.verifyStorageConsistency({paths:objectPaths,caseIds,profileIds});
   phase='check-source-unchanged';
   drill.compareInventory(drill.fingerprint(query,source),before,'source rows');
   drill.compareInventory(drill.schema(query,source),beforeSchema,'source schema');
   phase='restore-verification-record';
-  await fs.writeFile(file('backups/'+bundleName+'/restore-verified.json'),JSON.stringify({format:VERIFIED_FORMAT,backupId:'postgres-fixture',verdict:'pass',verifiedAt:new Date().toISOString()}),{mode:0o600,flag:'wx'});
+  await fs.writeFile(file('backups/'+bundleName+'/restore-verified.json'),JSON.stringify({format:VERIFIED_FORMAT,backupId:'postgres-fixture',verdict:'pass',verifiedAt:new Date().toISOString(),bundleDigest:await computeBundleDigest(file('backups/'+bundleName))}),{mode:0o600,flag:'wx'});
   phase='monitor-facts';
   const checks=evaluateFacts({points:await scanPoints(file('backups')),now:Date.now(),rpoMs:3600000,service:{healthy:true}});
   assert.ok(checks.every(c=>c.status==='pass'),checks.map(c=>c.check+':'+c.status).join(','));

@@ -1,6 +1,7 @@
 'use strict';
 // Process supervision for the loopback CIVIL invitation service: a bounded
 // restart budget with exponential backoff, optional loopback health polling,
+// forced termination (SIGKILL) of unresponsive children after a grace period,
 // and a latched state once the budget is exhausted (operator escalation is
 // required after a latch; the supervisor never gives up silently). Spawn and
 // health dependencies are injected so the supervisor is testable without the
@@ -17,11 +18,12 @@ function createSupervisor({
   command,args=[],env=undefined,cwd=undefined,
   healthUrl=undefined,healthIntervalMs=5000,healthTimeoutMs=2000,unhealthyRestarts=2,
   restartWindowMs=60000,maxRestartsPerWindow=5,backoffBaseMs=1000,maxBackoffMs=30000,
+  terminateGraceMs=5000,
   spawnFn=spawn,healthFn=undefined,schedule=defaultSchedule,now=()=>Date.now(),log=()=>{},
 }={}){
   if(typeof command!=='string'||!command)throw Error('Supervisor requires a command');
   if(!Array.isArray(args)||args.some(a=>typeof a!=='string'))throw Error('Supervisor arguments must be strings');
-  for(const [name,value,limit] of [['healthIntervalMs',healthIntervalMs,60000],['healthTimeoutMs',healthTimeoutMs,30000],['restartWindowMs',restartWindowMs,3600000]]){
+  for(const [name,value,limit] of [['healthIntervalMs',healthIntervalMs,60000],['healthTimeoutMs',healthTimeoutMs,30000],['restartWindowMs',restartWindowMs,3600000],['terminateGraceMs',terminateGraceMs,60000]]){
     if(!Number.isSafeInteger(value)||value<1||value>limit)throw Error('Invalid supervisor '+name);
   }
   for(const [name,value,limit] of [['unhealthyRestarts',unhealthyRestarts,10],['maxRestartsPerWindow',maxRestartsPerWindow,60]]){
@@ -34,13 +36,28 @@ function createSupervisor({
   if(healthUrl!==undefined&&typeof healthUrl!=='string')throw Error('Invalid supervisor health URL');
   const checkHealth=healthFn||(healthUrl?url=>fetch(url,{signal:AbortSignal.timeout(healthTimeoutMs)}).then(r=>r.ok):null);
 
-  let child=null,stopped=false,latched=null,state='stopped',restarts=0,windowStart=now(),unhealthy=0,restartTimer=null,healthTimer=null;
+  let child=null,stopped=false,latched=null,state='stopped',restarts=0,windowStart=now(),unhealthy=0,restartTimer=null,healthTimer=null,killTimer=null,graceProc=null;
   const events=[];
   const emit=(event,detail)=>{
     const entry={event,at:now(),...(detail||{})};
     events.push(entry);if(events.length>1000)events.shift();
     try{log(entry);}catch{/* operator logging must never crash supervision */}
   };
+
+  // After the grace period an unresponsive child is force-killed; the next
+  // exit or close event settles the attempt regardless of the signal.
+  const armForceKill=proc=>{
+    if(killTimer)return;
+    graceProc=proc;
+    killTimer=schedule(()=>{
+      killTimer=null;
+      if(graceProc===proc&&!stopped){
+        emit('force-kill',{});
+        try{proc.kill('SIGKILL');}catch{/* already gone */}
+      }
+    },terminateGraceMs);
+  };
+  const disarmForceKill=()=>{if(killTimer){killTimer();killTimer=null;}graceProc=null;};
 
   const scheduleRestart=reason=>{
     if(stopped||latched)return;
@@ -67,7 +84,9 @@ function createSupervisor({
     let settled=false;
     const settle=(code,signal)=>{
       if(settled||child!==proc)return;
-      settled=true;child=null;
+      settled=true;
+      if(child===proc)child=null;
+      disarmForceKill();
       emit('exit',{code:typeof code==='number'?code:undefined,signal:typeof signal==='string'?signal:undefined});
       if(!stopped&&!latched)scheduleRestart('exit');
     };
@@ -89,6 +108,7 @@ function createSupervisor({
         if(unhealthy>=unhealthyRestarts&&child){
           emit('health-restart',{consecutive:unhealthy});
           child.kill('SIGTERM');
+          armForceKill(child);
         }
       }finally{
         if(!stopped&&!latched)healthLoop();
@@ -103,13 +123,27 @@ function createSupervisor({
     on(name,listener){if(name==='event')log=listener;},
     status(){return {state,latched,restarts,unhealthy};},
     events(){return events.slice();},
+    // Graceful shutdown: SIGTERM first, SIGKILL only if the child ignores it
+    // for the whole grace period. Resolves once the child is really gone.
     async stop(){
       if(stopped)return;
       stopped=true;state='stopped';
       if(restartTimer){restartTimer();restartTimer=null;}
       if(healthTimer){healthTimer();healthTimer=null;}
-      if(child){child.kill('SIGTERM');child=null;}
-      await new Promise(resolve=>setTimeout(resolve,0));
+      const proc=child;child=null;
+      if(proc){
+        const exited=new Promise(resolve=>{
+          proc.once('exit',resolve);
+          proc.once('close',resolve);
+        });
+        try{proc.kill('SIGTERM');}catch{/* already gone */}
+        armForceKill(proc);
+        await exited;
+        disarmForceKill();
+      }else{
+        disarmForceKill();
+        await new Promise(resolve=>setTimeout(resolve,0));
+      }
     },
   };
 }

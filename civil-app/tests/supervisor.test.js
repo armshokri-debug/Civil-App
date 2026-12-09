@@ -38,18 +38,18 @@ test('restart budget latches supervision and stops respawning for operator escal
   assert.equal(supervisor.status().state,'stopped');
 });
 
-test('a healthy supervised child keeps running and is terminated exactly once on stop',async t=>{
-  let killed=0;
+test('a healthy supervised child keeps running and exits cleanly on stop',async t=>{
+  let sigterms=0;
   const spawns=[];
   const supervisor=createSupervisor({
     command:'civil-test-service',
     spawnFn:()=>{
       const child=new EventEmitter();
-      child.kill=()=>{killed++;};
+      child.kill=signal=>{if(signal==='SIGTERM'){sigterms++;setImmediate(()=>child.emit('exit',0,null));}};
       spawns.push(child);
       return child;
     },
-    restartWindowMs:60000,maxRestartsPerWindow:5,backoffBaseMs:1,
+    restartWindowMs:60000,maxRestartsPerWindow:5,backoffBaseMs:1,terminateGraceMs:50,
   });
   try{
     assert.equal(spawns.length,1);
@@ -57,7 +57,51 @@ test('a healthy supervised child keeps running and is terminated exactly once on
     await new Promise(r=>setTimeout(r,20));
     assert.equal(spawns.length,1);
   }finally{await supervisor.stop();}
-  assert.equal(killed,1);
+  assert.equal(sigterms,1);
+});
+
+test('a child that ignores SIGTERM is force-killed after the grace period',async t=>{
+  const events=[];
+  const spawns=[];
+  const supervisor=createSupervisor({
+    command:'civil-test-service',
+    spawnFn:()=>{
+      const child=new EventEmitter();
+      child.kill=signal=>{
+        if(signal==='SIGTERM'){/* unresponsive: nothing happens */}
+        else if(signal==='SIGKILL')setImmediate(()=>child.emit('exit',null,'SIGKILL'));
+      };
+      spawns.push(child);
+      return child;
+    },
+    restartWindowMs:60000,maxRestartsPerWindow:5,backoffBaseMs:1,terminateGraceMs:20,
+    log:entry=>events.push(entry),
+  });
+  try{
+    await until(()=>events.some(e=>e.event==='force-kill'));
+    await until(()=>spawns[0].listenerCount('exit')===0||events.some(e=>e.event==='exit'));
+    // After the force kill the attempt settles; supervision restarts.
+    await until(()=>spawns.length===2);
+  }finally{await supervisor.stop();}
+  assert.ok(events.some(e=>e.event==='force-kill'));
+});
+
+test('graceful stop terminates the child once and resolves without escalation',async t=>{
+  let sigkill=0;
+  const supervisor=createSupervisor({
+    command:'civil-test-service',
+    spawnFn:()=>{
+      const child=new EventEmitter();
+      child.kill=signal=>{if(signal==='SIGKILL')sigkill++;if(signal==='SIGTERM')setImmediate(()=>child.emit('exit',0,null));};
+      return child;
+    },
+    restartWindowMs:60000,maxRestartsPerWindow:5,backoffBaseMs:1,terminateGraceMs:50,
+  });
+  await supervisor.stop();
+  assert.equal(sigkill,0);
+  assert.equal(supervisor.status().state,'stopped');
+  // A second stop is a no-op.
+  await supervisor.stop();
 });
 
 test('repeated health failures terminate the supervised child',async t=>{
@@ -67,12 +111,12 @@ test('repeated health failures terminate the supervised child',async t=>{
     spawnFn:()=>{
       spawned++;
       const child=new EventEmitter();
-      child.kill=()=>{killed++;setImmediate(()=>child.emit('exit',null,'SIGTERM'));};
+      child.kill=signal=>{if(signal==='SIGTERM'){killed++;setImmediate(()=>child.emit('exit',null,'SIGTERM'));}};
       return child;
     },
     healthFn:async()=>false,
     healthIntervalMs:5,healthTimeoutMs:10,unhealthyRestarts:2,
-    restartWindowMs:60000,maxRestartsPerWindow:5,backoffBaseMs:1,maxBackoffMs:2,
+    restartWindowMs:60000,maxRestartsPerWindow:5,backoffBaseMs:1,maxBackoffMs:2,terminateGraceMs:50,
   });
   try{
     await until(()=>killed>=1);
@@ -85,13 +129,18 @@ test('supervisor configuration is validated and failing probes emit unhealthy ev
   assert.throws(()=>createSupervisor({command:''}),Error);
   assert.throws(()=>createSupervisor({command:'x',maxRestartsPerWindow:0}),Error);
   assert.throws(()=>createSupervisor({command:'x',backoffBaseMs:10,maxBackoffMs:5}),Error);
+  assert.throws(()=>createSupervisor({command:'x',terminateGraceMs:0}),Error);
   const supervisor=createSupervisor({
     command:'civil-test-service',
-    spawnFn:()=>{const child=new EventEmitter();child.kill=()=>{};return child;},
+    spawnFn:()=>{
+      const child=new EventEmitter();
+      child.kill=()=>setImmediate(()=>child.emit('exit',0,null));
+      return child;
+    },
     healthFn:async()=>false,
     healthUrl:'http://127.0.0.1:1/health',
     healthIntervalMs:5,healthTimeoutMs:10,unhealthyRestarts:1,
-    restartWindowMs:60000,maxRestartsPerWindow:5,backoffBaseMs:1,
+    restartWindowMs:60000,maxRestartsPerWindow:5,backoffBaseMs:1,terminateGraceMs:50,
   });
   try{
     await new Promise(r=>setTimeout(r,30));

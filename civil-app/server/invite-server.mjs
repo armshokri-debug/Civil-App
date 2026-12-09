@@ -15,6 +15,21 @@ const handler=createInviteHttpHandler({service,origin:app.origin});
 const port=Number(e.CIVIL_INVITE_PORT||8787);
 if(!Number.isInteger(port)||port<1024||port>65535)throw Error('Invalid invitation service port');
 const admit=createInviteAdmission(handler);
-const server=createServer((req,res)=>admit(req,res).catch(()=>{if(!res.headersSent)res.writeHead(500,{'Cache-Control':'no-store'});res.end();}));
+const server=createServer((req,res)=>{
+  // Loopback health endpoint for the supervisor and monitor. It bypasses the
+  // admission guard so probes never consume invitation rate budget, and it
+  // carries no configuration, version or credential detail.
+  if(req.method==='GET'&&(req.url==='/health'||req.url==='/health/')){
+    res.writeHead(200,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
+    res.end(JSON.stringify({ok:true,service:'civil-invite'}));
+    return;
+  }
+  admit(req,res).catch(()=>{if(!res.headersSent)res.writeHead(500,{'Cache-Control':'no-store'});res.end();});
+});
 server.requestTimeout=30000;server.headersTimeout=10000;
 server.listen(port,'127.0.0.1',()=>console.log('CIVIL invitation service listening on loopback'));
+// Graceful shutdown: stop accepting, finish in-flight requests, then exit.
+// The supervisor escalates to SIGKILL if this never completes.
+const shutDown=()=>{server.close(()=>process.exit(0));setTimeout(()=>process.exit(0),10000).unref();};
+process.on('SIGTERM',shutDown);
+process.on('SIGINT',shutDown);

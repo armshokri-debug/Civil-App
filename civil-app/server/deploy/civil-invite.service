@@ -1,0 +1,29 @@
+# CIVIL loopback invitation service. Secrets live in /etc/civil/invite.env
+# (0600, root:civil); the unit runs the service with systemd-level restart
+# limits on hosts without the Node supervisor, and complements the in-service
+# admission caps. Validate with `systemd-analyze verify` before enabling.
+[Unit]
+Description=CIVIL loopback invitation service
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=civil
+Group=civil
+EnvironmentFile=/etc/civil/invite.env
+WorkingDirectory=/opt/civil/civil-app
+ExecStart=/usr/bin/node server/invite-server.mjs
+Restart=on-failure
+RestartSec=2s
+StartLimitIntervalSec=120
+StartLimitBurst=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+
+[Install]
+WantedBy=multi-user.target
