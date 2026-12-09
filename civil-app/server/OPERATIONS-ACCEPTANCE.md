@@ -7,6 +7,7 @@ Status: **ISOLATED ACCEPTANCE PASS / HOSTED RELEASE HOLD**.
 - Parent candidate: `a2bdf2bd3455fa577a197b5b5dadd636dee64f19` on `dev/civil-combined-validation`.
 - [CI run 48248595395](https://github.com/armshokri-debug/Civil-App/actions/runs/48248595395): build passed with 89 Node tests and 16 Chromium/WebKit viewport configurations; PostgreSQL acceptance, encrypted isolated restore and fixture rollback passed; isolated local Supabase baseline and hardening matrices passed. The deployment job was skipped.
 - This evidence is for that exact parent candidate, not the new versioned-migration/operations package until its own checks pass. It establishes no hosted readiness, production email delivery, uptime, backup retention or recovery of real Storage objects.
+- Isolated evidence for this production package: draft PR #5 checks on `dev/civil-production-deepseek` (full Node test suite including the new operational components, the real-object Storage pack/restore rehearsal with retention-verification record and monitoring facts, disposable-PostgreSQL acceptance and rollback, and both isolated local Supabase suites) pass with the deployment job skipped; see the pull request for exact run links.
 - Draft PR #4 is the parent validation candidate. This record is not deployment approval.
 
 ## Hosted pilot gates — all remain HOLD
