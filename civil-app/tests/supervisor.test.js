@@ -36,6 +36,7 @@ test('restart budget latches supervision and stops respawning for operator escal
     assert.equal(spawns.length,4,'latched supervision must not respawn');
   }finally{await supervisor.stop();}
   assert.equal(supervisor.status().state,'stopped');
+  await new Promise(r=>setTimeout(r,15)); // keep the runner's loop alive into the next test
 });
 
 test('a healthy supervised child keeps running and exits cleanly on stop',async t=>{
@@ -58,6 +59,7 @@ test('a healthy supervised child keeps running and exits cleanly on stop',async 
     assert.equal(spawns.length,1);
   }finally{await supervisor.stop();}
   assert.equal(sigterms,1);
+  await new Promise(r=>setTimeout(r,15)); // keep the runner's loop alive into the next test
 });
 
 test('a child that ignores SIGTERM is force-killed after the grace period',async t=>{
@@ -82,6 +84,7 @@ test('a child that ignores SIGTERM is force-killed after the grace period',async
   await supervisor.stop();
   assert.ok(events.some(e=>e.event==='force-kill'));
   assert.equal(supervisor.status().state,'stopped');
+  await new Promise(r=>setTimeout(r,15)); // keep the runner's loop alive into the next test
 });
 
 test('graceful stop terminates the child once and resolves without escalation',async t=>{
@@ -100,6 +103,7 @@ test('graceful stop terminates the child once and resolves without escalation',a
   assert.equal(supervisor.status().state,'stopped');
   // A second stop is a no-op.
   await supervisor.stop();
+  await new Promise(r=>setTimeout(r,15)); // keep the runner's loop alive into the next test
 });
 
 test('repeated health failures terminate the supervised child',async t=>{
@@ -121,6 +125,7 @@ test('repeated health failures terminate the supervised child',async t=>{
     await until(()=>spawned>=2);
     assert.ok(supervisor.events().some(e=>e.event==='unhealthy'&&e.consecutive===2));
   }finally{await supervisor.stop();}
+  await new Promise(r=>setTimeout(r,15)); // keep the runner's loop alive into the next test
 });
 
 test('supervisor configuration is validated and failing probes emit unhealthy events',async t=>{
@@ -145,4 +150,5 @@ test('supervisor configuration is validated and failing probes emit unhealthy ev
     const events=supervisor.events();
     assert.ok(events.some(e=>e.event==='unhealthy'));
   }finally{await supervisor.stop();}
+  await new Promise(r=>setTimeout(r,15)); // keep the runner's loop alive into the next test
 });

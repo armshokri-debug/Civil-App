@@ -29,14 +29,9 @@ jobs:
           cache-dependency-path: civil-app/package-lock.json
       - name: Install dependencies and validate React build
         working-directory: civil-app
-        shell: bash
         run: |
           npm ci
           node scripts/verify-assets.mjs
-          # Concise gate for the operational components: its filtered output
-          # stays short enough to read on failure. Then the full suite.
-          set -o pipefail
-          node --test tests/backup-job.test.js tests/backup-rotate.test.js tests/backup-storage.test.js tests/storage-export.test.js tests/monitor.test.js tests/supervisor.test.js tests/supervise-cli.test.js tests/operational-security.test.js 2>&1 | grep -E -A4 '^not ok|^# (tests|pass|fail)'
           npm test
           npm run build -- --base=./
           test -f dist/index.html
@@ -45,6 +40,30 @@ jobs:
           VITE_CIVIL_API_URL=http://127.0.0.1:54321 VITE_CIVIL_PUBLIC_KEY=sb_publishable_civil_build_fixture npm run build -- --mode cloud --base=./
           test -f dist-cloud/index.html
           # The default Pages artifact remains dist, never dist-cloud.
+      - name: Gate backup-job tests
+        working-directory: civil-app
+        run: node --test tests/backup-job.test.js
+      - name: Gate backup-rotate tests
+        working-directory: civil-app
+        run: node --test tests/backup-rotate.test.js
+      - name: Gate backup-storage tests
+        working-directory: civil-app
+        run: node --test tests/backup-storage.test.js
+      - name: Gate storage-export tests
+        working-directory: civil-app
+        run: node --test tests/storage-export.test.js
+      - name: Gate monitor tests
+        working-directory: civil-app
+        run: node --test tests/monitor.test.js
+      - name: Gate supervisor tests
+        working-directory: civil-app
+        run: node --test tests/supervisor.test.js
+      - name: Gate supervise CLI tests
+        working-directory: civil-app
+        run: node --test tests/supervise-cli.test.js
+      - name: Gate operational security tests
+        working-directory: civil-app
+        run: node --test tests/operational-security.test.js
       - name: Prepare pinned Playwright client and verify preinstalled browsers
         timeout-minutes: 4
         working-directory: civil-app
