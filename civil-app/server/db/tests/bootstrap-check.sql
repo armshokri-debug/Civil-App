@@ -11,7 +11,10 @@ update public.civil_profiles set enabled=false where role='admin';
 
 -- 1. Before any successful bootstrap (marker absent), unverified and unknown
 -- emails are refused with the data exception; the delivery precondition is
--- "no active administrator", satisfied by the setup above.
+-- "no active administrator", satisfied by the setup above. Acceptance
+-- confirms every fixture identity, so the check un-verifies one first
+-- (fixture state only; the rollback teardown drops it with the schema).
+update auth.users set email_confirmed_at=null where email='expert3@example.test';
 do $b3$ begin
   begin perform civil_private.civil_first_admin_bootstrap('expert3@example.test');
     raise exception 'unverified email accepted';

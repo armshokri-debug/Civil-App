@@ -10,7 +10,10 @@ const {createStorageClient,exportBucketToDirectory,restoreBucketFromPack,METADAT
 const {unpackStorage}=require('../scripts/core/backup-storage.cjs');
 const {verifyStorageConsistency}=require('../scripts/core/restore-drill.cjs');
 
-function ok(body){return {ok:true,status:200,json:async()=>JSON.parse(body),arrayBuffer:async()=>Buffer.from(body).buffer};}
+function ok(body){
+  const buffer=Buffer.isBuffer(body)?body:Buffer.from(body);
+  return {ok:true,status:200,json:async()=>JSON.parse(String(buffer)),arrayBuffer:async()=>buffer.buffer.slice(buffer.byteOffset,buffer.byteOffset+buffer.byteLength)};
+}
 
 // An in-memory Storage endpoint speaking the real REST shapes, including
 // pagination. Mutations are visible to later assertions.
