@@ -9,25 +9,9 @@
 -- state only, never a real target).
 update public.civil_profiles set enabled=false where role='admin';
 
--- 1. Success: verified email promoted, marker bound to the promoted identity.
-do $b1$ declare v_id uuid; begin
-  v_id:=civil_private.civil_first_admin_bootstrap('c1@example.test');
-  if v_id is distinct from '00000000-0000-4000-8000-000000000001' then raise exception 'bootstrap promoted the wrong identity'; end if;
-  if not exists(select 1 from public.civil_profiles where id=v_id and role='admin' and enabled) then raise exception 'bootstrap did not enable the administrator'; end if;
-  if not exists(select 1 from civil_private.civil_bootstrap where id=1 and admin_id=v_id and email_digest=md5('c1@example.test')) then raise exception 'bootstrap marker not bound'; end if;
-end $b1$;
-
--- 2. Single use: a second call is refused even with no active administrator.
-do $b2$ begin
-  begin perform civil_private.civil_first_admin_bootstrap('c2@example.test');
-    raise exception 'second bootstrap accepted';
-  exception when unique_violation then raise exception 'unexpected violation';
-  when others then
-    if sqlstate<>'55001' then raise exception 'unexpected sqlstate %',sqlstate; end if;
-  end;
-end $b2$;
-
--- 3. Unverified and unknown emails are refused with the data exception.
+-- 1. Before any successful bootstrap (marker absent), unverified and unknown
+-- emails are refused with the data exception; the delivery precondition is
+-- "no active administrator", satisfied by the setup above.
 do $b3$ begin
   begin perform civil_private.civil_first_admin_bootstrap('expert3@example.test');
     raise exception 'unverified email accepted';
@@ -36,6 +20,24 @@ do $b3$ begin
     raise exception 'unknown email accepted';
   exception when others then if sqlstate<>'22023' then raise exception 'unexpected sqlstate %',sqlstate; end if; end;
 end $b3$;
+
+-- 2. Success: verified email promoted, marker bound to the promoted identity.
+do $b1$ declare v_id uuid; begin
+  v_id:=civil_private.civil_first_admin_bootstrap('c1@example.test');
+  if v_id is distinct from '00000000-0000-4000-8000-000000000001' then raise exception 'bootstrap promoted the wrong identity'; end if;
+  if not exists(select 1 from public.civil_profiles where id=v_id and role='admin' and enabled) then raise exception 'bootstrap did not enable the administrator'; end if;
+  if not exists(select 1 from civil_private.civil_bootstrap where id=1 and admin_id=v_id and email_digest=md5('c1@example.test')) then raise exception 'bootstrap marker not bound'; end if;
+end $b1$;
+
+-- 3. Single use: a second call is refused even with no active administrator.
+do $b2$ begin
+  begin perform civil_private.civil_first_admin_bootstrap('c2@example.test');
+    raise exception 'second bootstrap accepted';
+  exception when unique_violation then raise exception 'unexpected violation';
+  when others then
+    if sqlstate<>'55001' then raise exception 'unexpected sqlstate %',sqlstate; end if;
+  end;
+end $b2$;
 
 -- 4. Browser identities can never execute the bootstrap; the delivery role
 -- has no privilege on the marker table either.
