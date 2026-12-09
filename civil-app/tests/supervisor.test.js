@@ -5,11 +5,10 @@ import {createRequire} from 'node:module';
 const require=createRequire(import.meta.url);
 const {createSupervisor}=require('../scripts/core/supervisor.cjs');
 
-// The supervisor tests use only in-memory fakes, so nothing else holds the
-// event loop open between tests; this interval keeps the test process alive
-// while the file runs and is cancelled afterwards so the runner can exit.
+// Bound fixture lifetime to the test suite, not a fixed 60-second delay.
+// This is a test-only resource; cleanup runs even when a test fails.
 const keepAlive=setInterval(()=>{},100);
-setTimeout(()=>clearInterval(keepAlive),60000);
+test.after(()=>clearInterval(keepAlive));
 
 const until=async(fn,ms=3000)=>{
   const end=Date.now()+ms;

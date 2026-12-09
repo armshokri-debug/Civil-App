@@ -25,14 +25,16 @@ function assertDedicatedTarget({url,projectRef,localOnly=false}={}){
   try{parsed=new URL(url);}
   catch{throw Error('Invalid CIVIL target URL');}
   const host=parsed.hostname.toLowerCase();
+  if(parsed.username||parsed.password||parsed.search||parsed.hash)throw Error('CIVIL target URL must not carry credentials or query');
+  if(parsed.pathname!=='/')throw Error('CIVIL target URL must be an origin');
   if(localOnly===true){
     if(parsed.protocol!=='https:'&&parsed.protocol!=='http:')throw Error('CIVIL local target must be HTTP(S)');
     if(host!=='127.0.0.1'&&host!=='localhost')throw Error('CIVIL local-only target must be loopback');
     return {url:parsed.origin,projectRef:ref,localOnly:true};
   }
+  if(host==='127.0.0.1'||host==='localhost'||host==='[::1]'||host.startsWith('127.'))throw Error('CIVIL hosted target must not be loopback');
   if(parsed.protocol!=='https:')throw Error('CIVIL hosted target must use HTTPS');
-  if(parsed.username||parsed.password||parsed.search||parsed.hash)throw Error('CIVIL target URL must not carry credentials or query');
-  if(host==='127.0.0.1'||host==='localhost')throw Error('CIVIL hosted target must not be loopback');
+  if(parsed.port)throw Error('CIVIL hosted target must use the default HTTPS port');
   const suffix='.supabase.co';
   if(!host.endsWith(suffix))throw Error('CIVIL hosted target must be the declared Supabase project');
   if(host.slice(0,-suffix.length)!==ref)throw Error('CIVIL target host does not match the declared project ref');
@@ -46,7 +48,9 @@ function assertNoForbiddenMarkers(env={},markers=[]){
   if(!wanted.length)return {checked:0};
   let checked=0;
   for(const [key,value] of Object.entries(env)){
-    if(!key.startsWith('CIVIL_')||typeof value!=='string')continue;
+    // The marker list is policy input, not a target credential. Checking it
+    // against itself would reject every correctly configured deployment.
+    if(key==='CIVIL_FORBIDDEN_TARGET_MARKERS'||!key.startsWith('CIVIL_')||typeof value!=='string')continue;
     checked++;
     for(const marker of wanted)if(value.toLowerCase().includes(marker.toLowerCase()))throw Error('CIVIL configuration overlaps a forbidden marker; refusing');
   }

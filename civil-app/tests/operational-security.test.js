@@ -22,6 +22,10 @@ test('the dedicated CIVIL target identity is enforced before any hosted contact'
   assert.throws(()=>assertDedicatedTarget({url:DEDICATED,projectRef:'no'}),/project ref/);
   assert.throws(()=>assertDedicatedTarget({url:'not a url',projectRef:REF}),/target URL/);
   assert.throws(()=>assertProjectRef('no'),/project ref/);
+  assert.throws(()=>assertDedicatedTarget({url:'http://user:pw@127.0.0.1:54321',projectRef:REF,localOnly:true}),/credentials/);
+  assert.throws(()=>assertDedicatedTarget({url:DEDICATED+'/storage/v1',projectRef:REF}),/origin/);
+  assert.throws(()=>assertDedicatedTarget({url:DEDICATED+':8443',projectRef:REF}),/port/);
+  assert.throws(()=>assertDedicatedTarget({url:'http://[::1]',projectRef:REF}),/loopback/);
 });
 
 test('Pure Function markers anywhere in CIVIL configuration stop the operation',()=>{
@@ -36,7 +40,10 @@ test('Pure Function markers anywhere in CIVIL configuration stop the operation',
   assert.throws(()=>assertNoForbiddenMarkers(poisoned,['other-marker','pure-function-host']),/forbidden marker/);
   // Non-CIVIL keys are never inspected; short markers are ignored entirely.
   assert.deepEqual(assertNoForbiddenMarkers(env,[]),{checked:0});
-  assert.deepEqual(assertNoForbiddenMarkers(env,['abc']),{checked:3});
+  assert.deepEqual(assertNoForbiddenMarkers(env,['abc']),{checked:0});
+  const configured={...env,CIVIL_FORBIDDEN_TARGET_MARKERS:'pure-function-host'};
+  assert.deepEqual(assertNoForbiddenMarkers(configured,configured.CIVIL_FORBIDDEN_TARGET_MARKERS),{checked:3});
+  assert.throws(()=>assertNoForbiddenMarkers({...configured,CIVIL_NOTE:'pure-function-host'},configured.CIVIL_FORBIDDEN_TARGET_MARKERS),/forbidden marker/);
 });
 
 test('alert delivery is redacted, HTTPS-only and never retries',async()=>{
