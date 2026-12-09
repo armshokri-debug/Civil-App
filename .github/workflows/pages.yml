@@ -32,14 +32,6 @@ jobs:
         run: |
           npm ci
           node scripts/verify-assets.mjs
-          npm test
-          npm run build -- --base=./
-          test -f dist/index.html
-          test -f dist/assets/villa.webp
-          # Compile both entry points. Never use live credentials in CI.
-          VITE_CIVIL_API_URL=http://127.0.0.1:54321 VITE_CIVIL_PUBLIC_KEY=sb_publishable_civil_build_fixture npm run build -- --mode cloud --base=./
-          test -f dist-cloud/index.html
-          # The default Pages artifact remains dist, never dist-cloud.
       - name: Gate backup-job tests
         working-directory: civil-app
         run: node --test tests/backup-job.test.js
@@ -64,6 +56,17 @@ jobs:
       - name: Gate operational security tests
         working-directory: civil-app
         run: node --test tests/operational-security.test.js
+      - name: Validate React build and the full test suite
+        working-directory: civil-app
+        run: |
+          npm test
+          npm run build -- --base=./
+          test -f dist/index.html
+          test -f dist/assets/villa.webp
+          # Compile both entry points. Never use live credentials in CI.
+          VITE_CIVIL_API_URL=http://127.0.0.1:54321 VITE_CIVIL_PUBLIC_KEY=sb_publishable_civil_build_fixture npm run build -- --mode cloud --base=./
+          test -f dist-cloud/index.html
+          # The default Pages artifact remains dist, never dist-cloud.
       - name: Prepare pinned Playwright client and verify preinstalled browsers
         timeout-minutes: 4
         working-directory: civil-app
