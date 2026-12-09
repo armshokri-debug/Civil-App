@@ -44,14 +44,15 @@ function createSupervisor({
     try{log(entry);}catch{/* operator logging must never crash supervision */}
   };
 
-  // After the grace period an unresponsive child is force-killed; the next
-  // exit or close event settles the attempt regardless of the signal.
+  // After the grace period an unresponsive child is force-killed — whether
+  // the stop was operator-initiated or health-driven — and the next exit or
+  // close event settles the attempt regardless of the signal.
   const armForceKill=proc=>{
     if(killTimer)return;
     graceProc=proc;
     killTimer=schedule(()=>{
       killTimer=null;
-      if(graceProc===proc&&!stopped){
+      if(graceProc===proc){
         emit('force-kill',{});
         try{proc.kill('SIGKILL');}catch{/* already gone */}
       }

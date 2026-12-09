@@ -88,16 +88,16 @@ jobs:
         working-directory: civil-app
         continue-on-error: true
         run: node --test tests/monitor.test.js
-      - name: Gate supervisor tests
-        if: always()
-        working-directory: civil-app
-        continue-on-error: true
-        run: node --test tests/supervisor.test.js
       - name: Gate supervise CLI tests
         if: always()
         working-directory: civil-app
         continue-on-error: true
         run: node --test tests/supervise-cli.test.js
+      - name: Gate supervisor tests
+        if: always()
+        working-directory: civil-app
+        continue-on-error: true
+        run: node --test tests/supervisor.test.js
       - name: Gate operational security tests
         if: always()
         working-directory: civil-app

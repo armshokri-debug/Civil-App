@@ -58,8 +58,8 @@ test('alert delivery is redacted, HTTPS-only and never retries',async()=>{
   assert.deepEqual(await sendAlert({checks:[{check:'service-health',status:'pass'}]}),{delivered:false,reason:'no failing checks'});
   assert.equal(bodies.length,1);
   // Plain HTTP, credential-bearing and unreachable webhooks report failure.
-  await assert.rejects(createAlertAdapter({webhookUrl:'http://alerts.example.com/hook',fetch}),/HTTPS/);
-  await assert.rejects(createAlertAdapter({webhookUrl:'https://user:pw@alerts.example.com/hook',fetch}),/credentials/);
+  assert.throws(()=>createAlertAdapter({webhookUrl:'http://alerts.example.com/hook',fetch}),/HTTPS/);
+  assert.throws(()=>createAlertAdapter({webhookUrl:'https://user:pw@alerts.example.com/hook',fetch}),/credentials/);
   const unreachable=createAlertAdapter({webhookUrl:'https://alerts.example.com/hook',fetch:async()=>{throw Error('down');}});
   assert.deepEqual(await unreachable({checks:[{check:'backup-present',status:'fail'}]}),{delivered:false,reason:'webhook unreachable'});
 });
