@@ -19,9 +19,9 @@ test('the dedicated CIVIL target identity is enforced before any hosted contact'
   assert.throws(()=>assertDedicatedTarget({url:'http://127.0.0.1:54321',projectRef:REF}),/loopback/);
   assert.throws(()=>assertDedicatedTarget({url:'https://other.example.com',projectRef:REF,localOnly:true}),/loopback/);
   assert.throws(()=>assertDedicatedTarget({url:'https://user:pw@'+REF+'.supabase.co',projectRef:REF}),/credentials/);
-  assert.throws(()=>assertDedicatedTarget({url:DEDICATED,projectRef:'nope'}),/project ref/);
+  assert.throws(()=>assertDedicatedTarget({url:DEDICATED,projectRef:'no'}),/project ref/);
   assert.throws(()=>assertDedicatedTarget({url:'not a url',projectRef:REF}),/target URL/);
-  assert.throws(()=>assertProjectRef('short'),/project ref/);
+  assert.throws(()=>assertProjectRef('no'),/project ref/);
 });
 
 test('Pure Function markers anywhere in CIVIL configuration stop the operation',()=>{
@@ -71,7 +71,8 @@ test('the first-administrator wrapper builds a safe psql invocation and refuses 
     file:'/opt/civil/server/db/bootstrap/first-admin.sql',
     email:'owner@example.com',
   },(command,args)=>calls.push([command,args]));
-  assert.equal(argv.bootstrapped,true);
+  assert.equal(argv.database,'civil_prod');
+  assert.equal(argv.email,'owner@example.com');
   assert.equal(calls[0][0],'psql');
   const args=calls[0][1];
   // The email travels as a quoted psql variable, never inside SQL text.

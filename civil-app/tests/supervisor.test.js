@@ -5,6 +5,11 @@ import {createRequire} from 'node:module';
 const require=createRequire(import.meta.url);
 const {createSupervisor}=require('../scripts/core/supervisor.cjs');
 
+// The supervisor tests use only in-memory fakes, so nothing else holds the
+// event loop open between tests; this interval keeps the test process alive
+// until the runner finishes the file.
+const keepAlive=setInterval(()=>{},100);
+
 const until=async(fn,ms=3000)=>{
   const end=Date.now()+ms;
   while(!fn()){

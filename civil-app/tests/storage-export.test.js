@@ -99,7 +99,7 @@ test('restore uploads only content objects with their recorded content types and
   const {packStorage}=require('../scripts/core/backup-storage.cjs');
   await packStorage(staging,file('packed'));
   // An orphan path is refused before anything is uploaded.
-  await assert.rejects(verifyStorageConsistency({paths:['case/ffffffff-0000-4000-8000-000000000099/photo.bin'],caseIds:[OWNER_CASE],profileIds:[OWNER_PROFILE]}));
+  assert.throws(()=>verifyStorageConsistency({paths:['case/ffffffff-0000-4000-8000-000000000099/photo.bin'],caseIds:[OWNER_CASE],profileIds:[OWNER_PROFILE]}),/missing database owner/);
   const live=new Map();
   const target=createStorageClient({url:'http://127.0.0.1:54322',key:'service-key-for-tests-0002',fetch:await fakeStorage(live)});
   const restored=await restoreBucketFromPack(target,{packPath:file('packed')});
@@ -110,7 +110,7 @@ test('restore uploads only content objects with their recorded content types and
   // Consistency over the exported universe passes with real owners.
   verifyStorageConsistency({paths:['case/'+OWNER_CASE+'/photo.bin'],caseIds:[OWNER_CASE],profileIds:[OWNER_PROFILE]});
   verifyStorageConsistency({paths:['avatar/'+OWNER_PROFILE+'/a.bin'],caseIds:[OWNER_CASE],profileIds:[OWNER_PROFILE]});
-  await assert.rejects(verifyStorageConsistency({paths:['other/x/y.bin'],caseIds:[OWNER_CASE],profileIds:[OWNER_PROFILE]}));
+  assert.throws(()=>verifyStorageConsistency({paths:['other/x/y.bin'],caseIds:[OWNER_CASE],profileIds:[OWNER_PROFILE]}),/namespace/);
 });
 
 test('client configuration is validated and the reserved metadata name is refused',async t=>{

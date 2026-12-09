@@ -32,41 +32,6 @@ jobs:
         run: |
           npm ci
           node scripts/verify-assets.mjs
-      - name: Gate backup-job tests
-        working-directory: civil-app
-        continue-on-error: true
-        run: node --test tests/backup-job.test.js
-      - name: Gate backup-rotate tests
-        working-directory: civil-app
-        continue-on-error: true
-        run: node --test tests/backup-rotate.test.js
-      - name: Gate backup-storage tests
-        working-directory: civil-app
-        continue-on-error: true
-        run: node --test tests/backup-storage.test.js
-      - name: Gate storage-export tests
-        working-directory: civil-app
-        continue-on-error: true
-        run: node --test tests/storage-export.test.js
-      - name: Gate monitor tests
-        working-directory: civil-app
-        continue-on-error: true
-        run: node --test tests/monitor.test.js
-      - name: Gate supervisor tests
-        working-directory: civil-app
-        continue-on-error: true
-        run: node --test tests/supervisor.test.js
-      - name: Gate supervise CLI tests
-        working-directory: civil-app
-        continue-on-error: true
-        run: node --test tests/supervise-cli.test.js
-      - name: Gate operational security tests
-        working-directory: civil-app
-        continue-on-error: true
-        run: node --test tests/operational-security.test.js
-      - name: Validate React build and the full test suite
-        working-directory: civil-app
-        run: |
           npm test
           npm run build -- --base=./
           test -f dist/index.html
@@ -98,6 +63,46 @@ jobs:
           name: civil-responsive-screenshots
           path: civil-ui-captures/
           if-no-files-found: warn
+      - name: Gate backup-job tests
+        if: always()
+        working-directory: civil-app
+        continue-on-error: true
+        run: node --test tests/backup-job.test.js
+      - name: Gate backup-rotate tests
+        if: always()
+        working-directory: civil-app
+        continue-on-error: true
+        run: node --test tests/backup-rotate.test.js
+      - name: Gate backup-storage tests
+        if: always()
+        working-directory: civil-app
+        continue-on-error: true
+        run: node --test tests/backup-storage.test.js
+      - name: Gate storage-export tests
+        if: always()
+        working-directory: civil-app
+        continue-on-error: true
+        run: node --test tests/storage-export.test.js
+      - name: Gate monitor tests
+        if: always()
+        working-directory: civil-app
+        continue-on-error: true
+        run: node --test tests/monitor.test.js
+      - name: Gate supervisor tests
+        if: always()
+        working-directory: civil-app
+        continue-on-error: true
+        run: node --test tests/supervisor.test.js
+      - name: Gate supervise CLI tests
+        if: always()
+        working-directory: civil-app
+        continue-on-error: true
+        run: node --test tests/supervise-cli.test.js
+      - name: Gate operational security tests
+        if: always()
+        working-directory: civil-app
+        continue-on-error: true
+        run: node --test tests/operational-security.test.js
       - name: Upload validated Pages site
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         uses: actions/upload-pages-artifact@v3
