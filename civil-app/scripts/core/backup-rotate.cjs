@@ -88,11 +88,15 @@ async function scanPoints(parent){
 
 function planRetention(points,{maxKeep}){
   if(!Number.isSafeInteger(maxKeep)||maxKeep<1)throw Error('Retention must keep at least one recovery point');
+  // Retention freezes entirely while the newest recovery point has not passed
+  // its isolated restore drill (failed, interrupted or corrupted bundle):
+  // valid backups are never deleted after an incomplete or failed recovery.
+  const frozen=points.length>0&&points[0].complete===true&&(!points[0].record||points[0].failed);
   const keep=[],prune=[],blocked=[];
   points.forEach((point,index)=>{
     if(!point.complete||point.failed){blocked.push(point.name);return;}
     if(index<maxKeep){keep.push(point.name);return;}
-    const newerVerified=points.slice(0,index).some(p=>p.complete&&p.record&&!p.failed);
+    const newerVerified=!frozen&&points.slice(0,index).some(p=>p.complete&&p.record&&!p.failed);
     (newerVerified?prune:keep).push(point.name);
   });
   return {keep,prune,blocked};

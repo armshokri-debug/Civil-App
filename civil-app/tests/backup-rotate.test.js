@@ -20,9 +20,9 @@ test('older recovery points are prunable only once a newer point passed an isola
   assert.deepEqual(plan.keep,['civil-backup-20261208T130000Z-newest','civil-backup-20261208T120000Z-new']);
   // Without any passing restore record nothing may be pruned.
   assert.deepEqual(planRetention(points.map(p=>({...p,record:null})),{maxKeep:2}).prune,[]);
-  // A newer passing record unblocks pruning even if the newest is unverified.
+  // While the newest point is unverified, retention stays frozen entirely.
   const newestUnverified=points.map((p,i)=>({...p,record:i===0?null:p.record}));
-  assert.deepEqual(planRetention(newestUnverified,{maxKeep:2}).prune,plan.prune);
+  assert.deepEqual(planRetention(newestUnverified,{maxKeep:2}).prune,[]);
   // The newest point is never a prune candidate.
   assert.ok(!planRetention(points,{maxKeep:1}).prune.includes(NAMES[3]));
   // A failed recovery point never unblocks older points.
