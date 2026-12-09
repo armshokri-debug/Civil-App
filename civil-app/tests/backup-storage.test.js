@@ -61,23 +61,28 @@ test('an empty object set packs and restores as an empty isolated directory',asy
 test('crafted traversal, absolute, duplicate and non-contiguous manifests are rejected',async t=>{
   const file=await sandbox(t),data=Buffer.from('synthetic bytes');
   const valid={path:'bucket/case/file.bin',size:data.length,sha256:crypto.createHash('sha256').update(data).digest('hex'),offset:0};
-  const cases=[
-    ['../evil.bin',[{...valid,path:'../evil.bin'}]],
-    ['/etc/passwd',[{...valid,path:'/etc/passwd'}]],
-    ['duplicate',[valid,{...valid,offset:data.length}]],
-    ['non-contiguous',[{...valid,offset:7}]],
-    ['bad-hash',[{...valid,sha256:'nothex'}]],
-  ];
-  for(const [name,objects] of cases){
-    await fs.writeFile(file(name),craft({format:'CIVIL-STORAGE-1',objects},data));
-    await assert.rejects(unpackStorage(file(name),file('out-'+name)));
-    await assert.rejects(fs.stat(file('out-'+name)),{code:'ENOENT'});
+  // Destination labels stay filesystem-safe; only the crafted object path varies.
+  for(const [label,objectPath] of [['traversal','../evil.bin'],['absolute','/etc/passwd'],['backslash','bucket\\evil.bin']]){
+    await fs.writeFile(file('crafted-'+label),craft({format:'CIVIL-STORAGE-1',objects:[{...valid,path:objectPath}]},data));
+    await assert.rejects(unpackStorage(file('crafted-'+label),file('out-'+label)));
+    await assert.rejects(fs.stat(file('out-'+label)),{code:'ENOENT'});
   }
+  const write=(name,objects,bytes)=>fs.writeFile(file(name),craft({format:'CIVIL-STORAGE-1',objects},bytes));
+  await write('duplicate',[valid,{...valid,offset:data.length}],data);
+  await assert.rejects(unpackStorage(file('duplicate'),file('out-duplicate')));
+  await assert.rejects(fs.stat(file('out-duplicate')),{code:'ENOENT'});
+  await write('non-contiguous',[{...valid,offset:7}],data);
+  await assert.rejects(unpackStorage(file('non-contiguous'),file('out-non-contiguous')));
+  await assert.rejects(fs.stat(file('out-non-contiguous')),{code:'ENOENT'});
+  await write('bad-hash',[{...valid,sha256:'nothex'}],data);
+  await assert.rejects(unpackStorage(file('bad-hash'),file('out-bad-hash')));
+  await assert.rejects(fs.stat(file('out-bad-hash')),{code:'ENOENT'});
   // Trailing bytes after the declared objects are rejected.
-  await fs.writeFile(file('trailing'),craft({format:'CIVIL-STORAGE-1',objects:[valid]},Buffer.concat([data,Buffer.from('extra')])));
+  await write('trailing',[valid],Buffer.concat([data,Buffer.from('extra')]));
   await assert.rejects(unpackStorage(file('trailing'),file('out-trailing')));
+  await assert.rejects(fs.stat(file('out-trailing')),{code:'ENOENT'});
   // Altered bytes fail the recorded digest and leave no destination.
-  await fs.writeFile(file('tampered'),craft({format:'CIVIL-STORAGE-1',objects:[valid]},Buffer.from('tampered bytes!!')));
+  await write('tampered',[valid],Buffer.from('tampered bytes!!'));
   await assert.rejects(unpackStorage(file('tampered'),file('out-tampered')));
   await assert.rejects(fs.stat(file('out-tampered')),{code:'ENOENT'});
 });

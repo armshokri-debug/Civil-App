@@ -36,7 +36,7 @@ jobs:
           # Concise gate for the operational components: its filtered output
           # stays short enough to read on failure. Then the full suite.
           set -o pipefail
-          node --test tests/backup-job.test.js tests/backup-rotate.test.js tests/backup-storage.test.js tests/monitor.test.js tests/supervisor.test.js 2>&1 | grep -E '^(not ok|ok|# (tests|pass|fail))|error:|code:|expected:|actual:|operator:|stack:' | head -n 160
+          node --test tests/backup-job.test.js tests/backup-rotate.test.js tests/backup-storage.test.js tests/monitor.test.js tests/supervisor.test.js 2>&1 | grep -E -A12 '^not ok|^# (tests|pass|fail)' | head -n 220
           npm test
           npm run build -- --base=./
           test -f dist/index.html
