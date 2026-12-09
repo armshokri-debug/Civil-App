@@ -8,7 +8,9 @@ const require=createRequire(import.meta.url);
 const {scanPoints,planRetention,applyRetention,VERIFIED_FORMAT}=require('../scripts/core/backup-rotate.cjs');
 
 const NAMES=['civil-backup-20261208T100000Z-old','civil-backup-20261208T110000Z-mid','civil-backup-20261208T120000Z-new','civil-backup-20261208T130000Z-newest'];
-const point=(name,verified)=>({name,timestamp:name.slice(13,28),backupId:name.slice(29),complete:true,record:verified?{format:VERIFIED_FORMAT,verdict:'pass',backupId:name.slice(29)}:null});
+// 'civil-backup-' ends at index 12, the 16-char timestamp spans 13-28, and
+// the id follows the '-' at 29 — matching the NAME regex groups.
+const point=(name,verified)=>({name,timestamp:name.slice(13,29),backupId:name.slice(30),complete:true,record:verified?{format:VERIFIED_FORMAT,verdict:'pass',backupId:name.slice(30)}:null});
 
 test('older recovery points are prunable only once a newer point passed an isolated restore',()=>{
   // Newest first, as scanPoints returns them.
@@ -38,7 +40,7 @@ async function makeBundle(parent,name,{complete=true,verified=false}={}){
   const dir=path.join(parent,name);
   await fs.mkdir(dir,{recursive:true,mode:0o700});
   if(complete)for(const file of ['database.enc','storage.enc','manifest.enc'])await fs.writeFile(path.join(dir,file),name,{mode:0o600});
-  if(verified)await fs.writeFile(path.join(dir,'restore-verified.json'),JSON.stringify({format:VERIFIED_FORMAT,backupId:name.slice(29),verdict:'pass'}),{mode:0o600});
+  if(verified)await fs.writeFile(path.join(dir,'restore-verified.json'),JSON.stringify({format:VERIFIED_FORMAT,backupId:name.slice(30),verdict:'pass'}),{mode:0o600});
   return dir;
 }
 
