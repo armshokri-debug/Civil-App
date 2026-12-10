@@ -1,0 +1,50 @@
+# License scope: this MIT notice covers only civil-app/.sfp/gate.sh and .github/workflows/sfp-quality.yml (SFP node-web-quality v0.1.0). It does not license CIVIL or any other SFP source.
+#
+# MIT License
+#
+# Copyright (c) 2026 Software Foundation Platform contributors
+#
+# Permission is hereby granted, free of charge, to any person obtaining a copy
+# of this software and associated documentation files (the "Software"), to deal
+# in the Software without restriction, including without limitation the rights
+# to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+# copies of the Software, and to permit persons to whom the Software is
+# furnished to do so, subject to the following conditions:
+#
+# The above copyright notice and this permission notice shall be included in all
+# copies or substantial portions of the Software.
+#
+# THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+# IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+# FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+# AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+# LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+# OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+# SOFTWARE.
+
+name: CIVIL quality acceptance
+on:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  consumer-quality:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Verify reviewed recipe
+        working-directory: civil-app
+        run: echo '502d2f33eab254b002e149d297b0cb64c3f4a229f42459173509425f27434670  .sfp/gate.sh' | sha256sum -c -
+      - name: Install locked dependencies
+        working-directory: civil-app
+        run: npm ci --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org
+      - name: Run consumer-owned tests and build
+        working-directory: civil-app
+        run: sh .sfp/gate.sh
