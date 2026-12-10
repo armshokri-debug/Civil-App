@@ -81,7 +81,7 @@ function createStorageClient({url,key,fetch:fetchImpl=fetch,bucket='civil-media'
       return objects;
     },
     async download(name){
-      const response=await call('GET',objectPath(name));
+      const response=await call('GET','/object/authenticated'+objectPath(name).slice('/object'.length));
       return Buffer.from(await response.arrayBuffer());
     },
     async upload(name,bytes,contentType){

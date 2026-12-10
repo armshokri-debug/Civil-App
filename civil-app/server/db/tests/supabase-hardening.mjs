@@ -9,6 +9,11 @@
 // disposable PostgreSQL acceptance in tests/acceptance.sql.
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import storageExport from '../../../scripts/core/storage-export.cjs';
+import storagePack from '../../../scripts/core/backup-storage.cjs';
 import {execFileSync} from 'node:child_process';
 import {randomUUID,randomBytes} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
@@ -152,6 +157,44 @@ async function main(){
  await denied(owner.c.storage.from('civil-media').upload('avatar/'+owner.id+'/bad.txt',Buffer.from('fixture'),{contentType:'text/plain',upsert:false}));
  await denied(owner.c.storage.from('civil-media').upload('avatar/'+owner.id+'/large.png',Buffer.alloc(5242881),{contentType:'image/png',upsert:false}));
  console.log('PASS CIVIL private Storage avatar ownership, traversal, MIME and size denial');
+
+ phase='actual-storage-backup-roundtrip';
+ // The source is the real CIVIL fixture bucket. Restore only into a newly
+ // created private throwaway bucket in this disposable local stack.
+ const originalPath='avatar/'+owner.id+'/me.png';
+ const copyBucket='civil-recovery-'+randomUUID();
+ const work=await fs.mkdtemp(path.join(os.tmpdir(),'civil-storage-ci-'));
+ let copyCreated=false;
+ try{
+  const source=storageExport.createStorageClient({url:url.origin,key:secret,fetch:localFetch,listLimit:1});
+  const original=await source.listObjects();
+  assert.deepEqual(original.map(o=>o.name),[originalPath]);
+  assert.equal(original[0].size,image.length);
+  const staging=path.join(work,'stage');
+  await fs.mkdir(staging,{mode:0o700});
+  const exported=await storageExport.exportBucketToDirectory(source,{stagingDir:staging});
+  assert.equal(exported.objects,1);
+  assert.deepEqual(await fs.readFile(path.join(staging,originalPath)),image);
+  const packed=path.join(work,'storage.packed');
+  await storagePack.packStorage(staging,packed);
+  await check(admin.storage.createBucket(copyBucket,{public:false}));
+  copyCreated=true;
+  const target=storageExport.createStorageClient({url:url.origin,key:secret,fetch:localFetch,bucket:copyBucket,listLimit:1});
+  assert.equal((await storageExport.restoreBucketFromPack(target,{packPath:packed})).objects,1);
+  assert.deepEqual(await target.download(originalPath),image);
+  assert.equal((await target.listObjects())[0].contentType,'image/png');
+  await assert.rejects(storageExport.restoreBucketFromPack(target,{packPath:packed}),/must be empty/);
+  assert.deepEqual(await source.download(originalPath),image);
+  assert.deepEqual(await source.listObjects(),original);
+  await denied(other.c.storage.from('civil-media').download(originalPath));
+  await denied(guest.storage.from(copyBucket).download(originalPath));
+  console.log('PASS CIVIL real local Storage nested pagination, export/pack, private disposable bucket restoration, byte parity, no overwrite, source unchanged');
+ }finally{
+  try{if(copyCreated){
+   await check(admin.storage.from(copyBucket).remove([originalPath]));
+   await check(admin.storage.deleteBucket(copyBucket));
+  }}finally{await fs.rm(work,{recursive:true,force:true});}
+ }
 
  phase='rollback-safety';
  await check(admin.storage.from('civil-media').remove(['avatar/'+owner.id+'/me.png']));

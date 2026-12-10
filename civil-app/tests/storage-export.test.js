@@ -31,7 +31,7 @@ async function fakeStorage(objects,sizeOverride=undefined){
       const page=[...entries.values()].sort((a,b)=>a.name.localeCompare(b.name)).slice(offset,offset+(body.limit||1000));
       return ok(JSON.stringify(page));
     }
-    const m=/\/object\/civil-media\/(.+)$/.exec(u);
+    const m=/\/object\/(?:authenticated\/)?civil-media\/(.+)$/.exec(u);
     const name=m[1].split('/').map(decodeURIComponent).join('/');
     if(init.method==='POST'){
       objects.set(name,{bytes:Buffer.from(init.body),contentType:init.headers['Content-Type']});
