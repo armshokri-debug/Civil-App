@@ -27,7 +27,7 @@ const rows=[
 export function seedWorkspace(base){
  const orders=rows.map(([title,category,expert,stage,budget,asset,client,description,team],i)=>{
  const created=new Date(Date.UTC(2026,10,30-i*3,9)).toISOString();
- return {id:'DEMO-'+String(i+1).padStart(3,'0'),...(i<8?{kind:'project',projectName:title}:{}),title,category,expert,stage,budget:String(budget),photo:'./assets/'+asset+'.webp',client:'کارفرمای نمونه '+String(client+1).padStart(2,'0'),description,team,address:'قشم، '+['شهرک گلستان','درگهان','بلوار خلیج فارس','طولا'][client%4],created,date:new Date(Date.parse(created)+(i<8?30:5)*86400000).toISOString().slice(0,10),demo:true};});
+ return {id:'DEMO-'+String(i+1).padStart(3,'0'),...(i<8?{kind:'project',projectName:title}:{}),title,category,expert,stage,budget:String(budget),photo:'./assets/'+asset+'.webp',clientId:'c'+String(client+1).padStart(2,'0'),client:'کارفرمای نمونه '+String(client+1).padStart(2,'0'),description,team,address:'قشم، '+['شهرک گلستان','درگهان','بلوار خلیج فارس','طولا'][client%4],created,date:new Date(Date.parse(created)+(i<8?30:5)*86400000).toISOString().slice(0,10),demo:true};});
  const reviews=Object.fromEntries(orders.filter(o=>o.stage===3).map((o,i)=>[o.id,{rating:i%3===0?4:5,text:['هماهنگی تیم و تحویل منظم بود.','کیفیت کار مناسب بود و توضیحات کامل ارائه شد.','گزارش مراحل اجرا روشن بود.'][i%3]}]));
- return {...base,orders,reviews,messages:orders.slice(0,6).map(o=>({expert:o.expert,text:'گزارش نمونه: '+o.description,at:o.created,demo:true})),favorites:['ali','d7','d9'],profile:{...base.profile,name:'حساب ارائه سیویل'}};
+ return {...base,orders,reviews,messages:orders.slice(0,6).map(o=>({expert:o.expert,from:'expert',text:'گزارش نمونه: '+o.description,at:o.created,demo:true})),favorites:['ali','d7','d9'],profile:{...base.profile,name:'حساب ارائه سیویل'}};
 }

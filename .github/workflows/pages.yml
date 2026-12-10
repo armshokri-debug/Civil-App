@@ -2,103 +2,92 @@ name: Civil App CI and Pages
 on:
   push:
     branches: [main]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: civil-pages
-  cancel-in-progress: true
+  group: civil-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 18
-    permissions:
-      contents: write
-    outputs:
-      ready: ${{ steps.source.outputs.ready }}
+    timeout-minutes: 25
+    container:
+      image: mcr.microsoft.com/playwright:v1.58.2-noble
+      options: --ipc=host
+    env:
+      PLAYWRIGHT_BROWSERS_PATH: /ms-playwright
+      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
     steps:
       - uses: actions/checkout@v4
-      - name: Recover original source archive
-        id: source
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [[ -f civil-app/package.json ]]; then
-            echo "ready=true" >> "$GITHUB_OUTPUT"
-            echo "imported=false" >> "$GITHUB_OUTPUT"
-          elif [[ -f Civil-App-Source.zip ]]; then
-            echo "93f9641b75fe0b2ad9edad9ffd0a28f60dd047d5bfc304c518987442e17bb28b  Civil-App-Source.zip" | sha256sum -c -
-            unzip -q Civil-App-Source.zip
-            test -f civil-app/package.json
-            echo "ready=true" >> "$GITHUB_OUTPUT"
-            echo "imported=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "::notice::Upload the original Civil-App-Source.zip to the repository root."
-            echo "ready=false" >> "$GITHUB_OUTPUT"
-          fi
       - uses: actions/setup-node@v4
-        if: steps.source.outputs.ready == 'true'
         with:
           node-version: '22'
+          cache: npm
+          cache-dependency-path: civil-app/package-lock.json
       - name: Install dependencies and validate React build
-        if: steps.source.outputs.ready == 'true'
         working-directory: civil-app
         run: |
-          if [ -f package-lock.json ]; then npm ci; else npm install --no-audit --no-fund; fi
-          bash scripts/import-gallery.sh
-          if ! python3 -c 'from PIL import Image' >/dev/null 2>&1; then
-            python3 -m venv "$RUNNER_TEMP/civil-media-venv"
-            "$RUNNER_TEMP/civil-media-venv/bin/pip" install --disable-pip-version-check Pillow==11.3.0
-            "$RUNNER_TEMP/civil-media-venv/bin/python" scripts/import-media.py
-          else
-            python3 scripts/import-media.py
-          fi
+          npm ci
+          node scripts/verify-assets.mjs
           npm test
           npm run build -- --base=./
           test -f dist/index.html
           test -f dist/assets/villa.webp
-      - name: Validate mobile and desktop UI in Chromium and WebKit
-        timeout-minutes: 12
-        if: steps.source.outputs.ready == 'true'
+      - name: Prepare pinned Playwright client and verify preinstalled browsers
+        timeout-minutes: 4
         working-directory: civil-app
         run: |
           npm install --no-save --package-lock=false --no-audit --no-fund playwright@1.58.2
-          npx playwright install --with-deps chromium webkit
-          CIVIL_SCREENSHOTS=../civil-ui-captures node tests/browser-acceptance.mjs
+          node --input-type=module -e "import {chromium,webkit} from 'playwright'; import {existsSync} from 'node:fs'; for(const b of [chromium,webkit]){if(!existsSync(b.executablePath())) throw Error('Missing preinstalled '+b.name()); console.log('READY '+b.name());}"
+      - name: Validate mobile and desktop UI in Chromium and WebKit
+        timeout-minutes: 12
+        working-directory: civil-app
+        run: CIVIL_SCREENSHOTS=../civil-ui-captures node tests/browser-acceptance.mjs
       - name: Save actual responsive UI screenshots
-        if: always() && steps.source.outputs.ready == 'true'
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: civil-responsive-screenshots
           path: civil-ui-captures/
           if-no-files-found: warn
-      - name: Preserve validated local gallery assets
-        if: steps.source.outputs.ready == 'true'
-        run: |
-          git add civil-app/public/assets/gallery-*.webp civil-app/public/assets/portrait-*.webp civil-app/public/assets/catalog-*.webp
-          if ! git diff --cached --quiet; then
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git commit -m "Store verified licensed CIVIL media WebP assets"
-            git push origin HEAD:main
-          fi
-      - name: Preserve editable source and lockfile
-        if: steps.source.outputs.imported == 'true'
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add civil-app
-          git commit -m "Import verified Civil App source and dependency lockfile"
-          git push origin HEAD:main
       - name: Upload validated Pages site
-        if: steps.source.outputs.ready == 'true'
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         uses: actions/upload-pages-artifact@v3
         with:
           path: civil-app/dist
+  database:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: civil-ci-fixture-only
+          POSTGRES_DB: civil_fixture
+        options: >-
+          --health-cmd "pg_isready -U postgres -d civil_fixture"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate CIVIL database proposal on isolated PostgreSQL
+        env:
+          DB_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -eu
+          test -n "$DB_CONTAINER"
+          for file in civil-app/server/db/tests/auth-fixture.sql civil-app/server/db/proposals/foundation.sql civil-app/server/db/tests/acceptance.sql; do
+            docker exec -i "$DB_CONTAINER" psql -X -U postgres -d civil_fixture -v ON_ERROR_STOP=1 < "$file"
+          done
   deploy:
-    if: needs.build.outputs.ready == 'true'
-    needs: build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: [build, database]
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
       pages: write
       id-token: write

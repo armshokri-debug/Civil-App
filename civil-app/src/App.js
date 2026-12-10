@@ -1,20 +1,40 @@
 import {demoExperts} from './data/demo.js';
-import {createMedia} from './data/media-view.js';
-import {categories,experts,products,fa,money,label} from './data/catalog.js';
-import {loadWorkspace,workspaceKey,demoMode,createOrder,validateRequest,advance,cartTotal,estimate,stages} from './lib/domain.js';
-import {destinations,desktopRoutes,mobileRoutes,sectionFor,homeServices} from './presentation.js';
-import {initial} from './lib/domain.js';
-import {roles,people,clients,states,visibleOrders,allowed,createCase,perform,loadPortal,portalKey,stageForStatus,personalKey,threadsFor,sendDirect} from './lib/roles.js';
+import {categories,experts} from './data/catalog.js';
+import {readPersonal,readRole,readMode,saveSnapshot,messages as storageMessages} from './lib/storage.js';
+import {desktopRoutes,mobileRoutes,sectionFor} from './presentation.js';
+import {visibleOrders,perform,stageForStatus} from './lib/roles.js';
+import {createUi} from './ui/primitives.js';
+import {createViewBoundary} from './ui/ViewBoundary.js';
+import {createShellViews} from './views/shell.js';
+import {createHomeViews} from './views/home.js';
+import {createSpecialistsViews} from './views/specialists.js';
+import {createProjectsViews} from './views/projects.js';
+import {createMarketViews} from './views/market.js';
+import {createAccountViews} from './views/account.js';
+import {createRolesViews} from './views/roles.js';
 
-const paths={users:'M16 21v-2a5 5 0 0 0-5-5H8a5 5 0 0 0-5 5v2 M9.5 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8 M17 4a3.5 3.5 0 0 1 0 7 M19 15a4 4 0 0 1 3 4v2',sliders:'M4 7h16 M4 17h16 M8 4v6 M16 14v6',menu:'M4 6h16M4 12h16M4 18h16',chevron:'m6 9 6 6 6-6',home:'M3 10 12 3l9 7v11h-6v-7H9v7H3z',user:'M20 21v-2a7 7 0 0 0-7-7h-2a7 7 0 0 0-7 7v2 M12 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8',hardhat:'M3 17h18v3H3z M5 17v-5a7 7 0 0 1 14 0v5 M10 5v7 M14 5v7',wrench:'M14 6a5 5 0 0 0-6 6L3 17a3 3 0 0 0 4 4l5-5a5 5 0 0 0 6-6l-3 3-4-4z',paint:'M3 3h14v6H3z M17 6h4v6h-9v3 M10 15h4v7h-4z',brick:'M2 4h20v16H2z M2 9h20 M2 15h20 M9 4v5 M15 9v6 M8 15v5',door:'M3 3h18v18H3z M12 3v18 M9 12h1 M14 12h1',layers:'M2 8 12 2l10 6-10 6z M2 12l10 6 10-6 M2 16l10 6 10-6',cabinet:'M3 6h18v15H3z M12 6v15 M3 12h18 M8 9h1 M15 9h1 M9 15v2 M15 15v2',bolt:'m13 2-9 12h7l-1 8 10-12h-7z',drop:'M12 2c-3 5-8 9-8 13a8 8 0 0 0 16 0c0-4-5-8-8-13z',grid:'M3 3h8v8H3z M13 3h8v8h-8z M3 13h8v8H3z M13 13h8v8h-8z',wind:'M3 8h14a3 3 0 1 0-3-3 M2 12h19 M3 16h12a3 3 0 1 1-3 3',calc:'M5 2h14v20H5z M8 5h8v4H8z M8 12h1 M15 12h1 M8 16h1 M15 16h1 M8 19h1 M15 19h1',search:'M10 3a7 7 0 1 0 0 14 7 7 0 0 0 0-14 M15 15l6 6',pin:'M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 0 1 16 0z M12 7a3 3 0 1 0 0 6 3 3 0 0 0 0-6',heart:'M12 21 3 12a5 5 0 0 1 9-5 5 5 0 0 1 9 5z',chat:'M3 4h18v14H9l-5 4v-4H3z M7 10h1 M11 10h1 M15 10h1',orders:'M6 4H3v18h18V4h-3 M8 2h8v5H8z M7 12h10 M7 16h10',cart:'M2 3h3l3 13h11l3-10H6 M9 20h1 M17 20h1',spark:'m12 2 2.5 7.5L22 12l-7.5 2.5L12 22l-2.5-7.5L2 12l7.5-2.5z',back:'M4 12h16 M14 6l6 6-6 6',left:'m15 5-7 7 7 7',check:'m5 12 4 4L19 6',camera:'M3 6h5l2-3h4l2 3h5v15H3z M12 9a4 4 0 1 0 0 8 4 4 0 0 0 0-8',calendar:'M3 5h18v16H3z M7 2v6 M17 2v6 M3 10h18',shield:'m12 2 9 4v6c0 5-5 8-9 10-4-2-9-5-9-10V6z M8 12l3 3 5-6',send:'m2 3 20 9-20 9 4-9z M6 12h16',phone:'M5 3h4l2 5-3 2a14 14 0 0 0 6 6l2-3 5 2v4c0 2-2 3-4 2C9 19 5 15 3 7 2 5 3 3 5 3z',filter:'M3 4h18l-7 8v7l-4 2v-9z',plus:'M12 4v16 M4 12h16',minus:'M4 12h16',close:'m5 5 14 14 M19 5 5 19'};
-export function createApp(React){const h=React.createElement;
- const icon=(name,size=24)=>h('svg',{width:size,height:size,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth:1.75,strokeLinecap:'round',strokeLinejoin:'round','aria-hidden':true},h('path',{d:paths[name]||paths.grid}));
- const el=(tag,cls,...children)=>h(tag,{className:cls},...children), {photo:img,orderImage}=createMedia(React);
- const btn=(text,fn,cls='secondary',ic,attrs={})=>h('button',{type:'button',className:cls,onClick:fn,...attrs},ic&&icon(ic,19),text);
- const heading=(text,action,fn,ic)=>el('div','section-heading',el('h2','',ic&&el('span','orange',icon(ic,21)),text),action&&btn(action,fn,'text-btn','left'));
+export function createApp(React){
+ const ui=createUi(React),{h,el}=ui;
+ const ViewBoundary=createViewBoundary(React);
+ const ViewContent=({renderView})=>renderView();
  const newDraft=(category='',expert='',kind='service')=>({kind,projectName:'',category,address:'',date:'',budget:'',description:'',expert,photo:''});
  class App extends React.Component{
- constructor(p){super(p);const storage={getItem:key=>window.localStorage.getItem(key)};const demo=p.actor?true:demoMode(storage);let personal=initial();if(p.actor){try{const saved=JSON.parse(storage.getItem(personalKey(p.actor)));if(saved)personal={...personal,...saved};}catch{}personal={...personal,profile:{...personal.profile,name:personal.profile.name||people[p.actor.role].find(x=>x.id===p.actor.id).name}};}this.state={demo,roleData:p.actor?loadPortal(storage):null,roleForm:{text:'',amount:'',expert:'',rating:'5'},thread:'',orderFilter:'all',data:p.actor?personal:loadWorkspace(storage,demo),page:'home',direction:'forward',history:[],query:'',category:'all',sort:'rating',expert:'ali',step:0,draft:newDraft(),order:'',chat:'ali',msg:'',marketQuery:'',marketFilter:'all',area:'150',low:'',high:'',estimateResult:null,aiQuestion:'',aiReply:'',rating:5,review:'',toast:'',storageError:false};}
+ constructor(p){
+   super(p);
+   this.storage={getItem:key=>window.localStorage.getItem(key),setItem:(key,value)=>window.localStorage.setItem(key,value)};
+   const demo=p.actor?true:readMode(this.storage);
+   this.personalSnapshot=readPersonal(this.storage,p.actor,demo);
+   this.roleSnapshot=p.actor?readRole(this.storage):null;
+   this.state={demo,roleData:this.roleSnapshot?.data??null,roleForm:{text:'',amount:'',expert:'',rating:'5'},thread:'',orderFilter:'all',data:this.personalSnapshot.data,page:'home',direction:'forward',history:[],query:'',category:'all',sort:'rating',expert:'ali',step:0,draft:newDraft(),order:'',chat:'ali',msg:'',marketQuery:'',marketFilter:'all',area:'150',low:'',high:'',estimateResult:null,aiQuestion:'',aiReply:'',rating:5,review:'',toast:'',storageError:this.personalSnapshot.issue||this.roleSnapshot?.issue||null};
+   Object.assign(this,
+      createShellViews(this,React,ui),
+      createHomeViews(this,React,ui),
+      createSpecialistsViews(this,React,ui),
+      createProjectsViews(this,React,ui),
+      createMarketViews(this,React,ui),
+      createAccountViews(this,React,ui),
+      createRolesViews(this,React,ui));
+ }
  componentWillUnmount(){clearTimeout(this.toastTimer)}
  afterNavigation=()=>{
    window.scrollTo(0,0);
@@ -37,16 +57,34 @@ export function createApp(React){const h=React.createElement;
  openSheet=kind=>document.getElementById('civil-'+kind)?.showModal();
  closeSheet=kind=>document.getElementById('civil-'+kind)?.close();
  notify=(toast)=>{this.setState({toast});clearTimeout(this.toastTimer);this.toastTimer=setTimeout(()=>this.setState({toast:''}),3600)};
- commit=(fn)=>this.setState(s=>{const data=fn(s.data);try{localStorage.setItem(this.props.actor?personalKey(this.props.actor):workspaceKey(s.demo),JSON.stringify(data));return {data,storageError:false}}catch{return {data,storageError:true}}});
- switchWorkspace=()=>{const demo=!this.state.demo;let storageError=false;try{localStorage.setItem('civil.workspace.mode',demo?'demo':'clean')}catch{storageError=true}this.setState({demo,storageError,data:loadWorkspace({getItem:key=>localStorage.getItem(key)},demo),page:'home',history:[],orderFilter:'all',query:'',category:'all',step:0,draft:newDraft(),order:'',chat:'ali',msg:'',review:'',toast:''},this.afterNavigation)};
+ storageFailure=issue=>{this.setState({storageError:issue});this.notify(storageMessages[issue]||storageMessages.write);return false;};
+ commit=(fn)=>{
+   let next;
+   try{next=fn(this.personalSnapshot.data);}catch{return this.storageFailure('invalid');}
+   const result=saveSnapshot(this.storage,this.personalSnapshot,next);
+   this.personalSnapshot=result.snapshot;
+   if(!result.ok)return this.storageFailure(result.issue);
+   this.setState({data:next,storageError:this.roleSnapshot?.issue||null});
+   return true;
+ };
+ switchWorkspace=()=>{
+   const demo=!this.state.demo;
+   try{this.storage.setItem('civil.workspace.mode',demo?'demo':'clean');}catch{return this.storageFailure('write');}
+   this.personalSnapshot=readPersonal(this.storage,null,demo);
+   this.setState({demo,storageError:this.personalSnapshot.issue,data:this.personalSnapshot.data,page:'home',history:[],orderFilter:'all',query:'',category:'all',step:0,draft:newDraft(),order:'',chat:'ali',msg:'',review:'',toast:''},this.afterNavigation);
+ };
  get roster(){return this.props.actor||this.state.demo?demoExperts:experts}
  get activeOrders(){return this.props.actor?visibleOrders(this.props.actor,this.state.roleData).map(o=>({...o,stage:stageForStatus(o.status)})):this.state.data.orders}
- get caseStatus(){return this.props.actor?states:null}
- saveRole=next=>{try{localStorage.setItem(portalKey,JSON.stringify(next));this.setState({roleData:next,storageError:false});return true;}catch{this.notify('ذخیره اطلاعات ناموفق بود.');return false;}};
+ saveRole=next=>{
+   const result=saveSnapshot(this.storage,this.roleSnapshot,next);
+   this.roleSnapshot=result.snapshot;
+   if(!result.ok)return this.storageFailure(result.issue);
+   this.setState({roleData:next,storageError:this.personalSnapshot.issue||null});
+   return true;
+ };
  roleAction=(id,action)=>{try{const f=this.state.roleForm;if(this.saveRole(perform(this.state.roleData,this.props.actor,id,action,f))){this.setState({roleForm:{text:'',amount:'',expert:'',rating:'5'}});this.notify('عملیات آزمایشی ثبت شد.');}}catch(e){this.notify(e.message)}};
  setRoleField=(key,value)=>this.setState(s=>({roleForm:{...s.roleForm,[key]:value}}));
  openCase=id=>this.go('tracking',{order:id,roleForm:{text:'',amount:'',expert:'',rating:'5'}});
- avatar=(e,cls='avatar')=>h('img',{className:cls,src:'./assets/portrait-'+e.id+'.webp',alt:'تصویر ساختگی نمونهٔ '+e.name,loading:'lazy',decoding:'async'});
  favorite=id=>this.commit(d=>({...d,favorites:d.favorites.includes(id)?d.favorites.filter(x=>x!==id):[...d.favorites,id]}));
  cart=(id,delta)=>this.commit(d=>{let cart={...d.cart};cart[id]=Math.max(0,(cart[id]||0)+delta);if(!cart[id])delete cart[id];return {...d,cart}});
  start=(category='',expert='',kind='service')=>this.go('request',{draft:newDraft(category,expert,kind),step:0});
@@ -54,160 +92,8 @@ export function createApp(React){const h=React.createElement;
  searchExperts=(category='all',query='')=>this.go('experts',{category,query});
  chooseCategory=id=>id==='estimate'?this.go('estimate'):id==='material'?this.go('market'):id==='special'?this.searchExperts():this.searchExperts(id);
  getExpert=id=>this.roster.find(e=>e.id===id)||experts[0];
- title=(name,sub)=>el('header','page-head',h('button',{type:'button',className:'icon-btn back-button','aria-label':'بازگشت',onClick:this.back},icon('back',21)),el('div','',h('h1',{tabIndex:-1},name),sub&&el('p','muted',sub)),el('span','head-spacer'));
- field=(name,value,fn,opts={})=>h('label',{className:'field'},el('span','field-label',name),h(opts.multiline?'textarea':'input',{value,onChange:e=>fn(e.target.value),placeholder:opts.placeholder||'',type:opts.type||'text',min:opts.min,maxLength:opts.maxLength||500,rows:opts.multiline?4:undefined,required:opts.required}));
- favButton=id=>h('button',{type:'button',className:'icon-btn favorite '+(this.state.data.favorites.includes(id)?'selected':''),'aria-label':'علاقه‌مندی', 'aria-pressed':this.state.data.favorites.includes(id),onClick:()=>this.favorite(id)},icon('heart',22));
- brand=()=>h('button',{
-   type:'button',className:'brand','aria-label':'CIVIL، صفحه اصلی',onClick:()=>this.tab('home'),dir:'ltr',
- },h('img',{src:'./assets/civil-mark.svg',width:40,height:34,alt:''}),h('strong',{lang:'en'},'CIVIL'));
-
- nav=(routes,cls,label)=>{
-   const current=sectionFor(this.state.page);
-   const index=routes.indexOf(current);
-   return h('nav',{className:cls,'aria-label':label,style:{'--slot':index,'--slots':routes.length}},
-     index>=0&&cls!=='desktop-nav'&&el('span','nav-indicator'),
-     ...routes.map(id=>{
-       const [text,ic]=destinations[id];
-       return h('button',{
-         key:id,type:'button','data-route':id,'aria-current':current===id?'page':undefined,onClick:()=>this.tab(id),
-       },icon(ic,21),el('span','',text));
-     })
-   );
- };
-
- header=()=>el('header','site-header',
-   this.brand(),
-   this.nav(desktopRoutes,'desktop-nav','منوی دسکتاپ'),
-   el('div','header-tools',
-     btn(this.state.data.profile.city||'قشم',()=>this.openSheet('location'),'location','pin',{
-       'aria-label':'انتخاب موقعیت','aria-haspopup':'dialog',
-     }),
-     btn('',()=>this.go('messages'),'icon-btn desktop-messages','chat',{'aria-label':'صندوق پیام‌ها'}),
-     btn('',()=>this.go('profile'),'icon-btn desktop-account','user',{'aria-label':'حساب کاربری'}),
-     btn('',()=>this.openSheet('menu'),'icon-btn menu-trigger','menu',{
-       'aria-label':'منوی بیشتر','aria-haspopup':'dialog',
-     }),
-   )
- ,el('div','workspace-bar',el('span','workspace-label',this.props.actor?roles[this.props.actor.role]+' · آزمایشی':this.state.demo?'حالت نمایشی · داده‌های نمونه':'فضای شخصی · آزمایشی'),this.props.actor?el('div','role-header-actions',btn('پیام‌ها',()=>this.go('messages'),'workspace-switch','chat'),btn('تغییر حساب',this.props.onSignOut,'workspace-switch')):btn(this.state.demo?'فضای شخصی':'نمایش نمونه‌ها',this.switchWorkspace,'workspace-switch')));
- 
- sheet=(id,title,content)=>h('dialog',{
-   id:'civil-'+id,className:'sheet','aria-labelledby':id+'-title',
-   onClick:e=>{if(e.target===e.currentTarget)this.closeSheet(id);},
- },el('div','sheet-inner',
-   el('div','sheet-head',h('h2',{id:id+'-title'},title),
-     btn('',()=>this.closeSheet(id),'icon-btn','close',{'aria-label':'بستن'})),
-   content,
- ));
-
- sheets=()=>h(React.Fragment,null,
-   this.sheet('menu','منوی CIVIL',el('div','sheet-links',...Object.entries(destinations).map(([id,[text,ic]])=>
-     btn(text,()=>{this.closeSheet('menu');this.tab(id);},'sheet-link',ic,{key:id})),btn('درخواست خدمت',()=>{this.closeSheet('menu');this.start();},'sheet-link','plus'),btn('علاقه‌مندی‌ها',()=>{this.closeSheet('menu');this.go('favorites');},'sheet-link','heart'))),
-   this.sheet('location','موقعیت پروژه',el('div','sheet-links',
-     btn('قشم',()=>{
-       this.commit(d=>({...d,profile:{...d.profile,city:'قشم'}}));
-       this.closeSheet('location');
-     },'sheet-link','pin'),
-     btn('ویرایش شهر در پروفایل',()=>{this.closeSheet('location');this.go('profile');},'sheet-link','user'),
-   )),
- );
-
- projectOverview=()=>{
-   const orders=this.activeOrders.filter(o=>o.kind==='project').concat(this.activeOrders.filter(o=>o.kind!=='project')).slice(0,3);
-   return el('section','project-overview',
-     heading(this.props.actor?.role==='expert'?'کارهای من':this.props.actor?.role==='admin'?'پروژه‌های شبکه':'پروژه‌ها و درخواست‌های من','مشاهدهٔ همه',()=>this.go('orders'),'orders'),
-     orders.length?el('div','project-grid',...orders.map(order=>h('button',{
-       key:order.id,className:'project-card',onClick:()=>this.openCase(order.id),
-     },
-       order.photo&&orderImage(order,'project-photo',order.demo?'تصویر مفهومی پروژه؛ نمونه نمایشی':'تصویر پیوست پروژه'),
-       !order.photo&&el('span','project-placeholder',icon('orders',24)),
-       el('div','project-card-copy',
-         el('strong','',order.projectName||order.title||label(order.category)),
-         el('small','muted',(this.props.actor?states[order.status]:stages[order.stage])+(order.demo?' · نمونه':'')),
-         h('progress',{value:order.stage,max:3,'aria-label':'مرحلهٔ پیشرفت'}),
-       ),
-     ))):el('div','project-empty',
-       el('span','empty-icon',icon('orders',26)),
-       el('div','',el('strong','','هنوز پروژه‌ای ثبت نشده است')),
-       btn('ثبت پروژه',()=>this.start('','','project'),'secondary','plus'),
-     ),
-   );
- };
-
- demoStats=()=>{const orders=this.activeOrders.filter(o=>o.demo);return (!this.props.actor||this.props.actor.role==='admin')&&this.state.demo&&el('section','demo-stats',el('div','demo-stats-title',el('h2','','نمای کلی پایلوت'),el('small','muted','سناریوی فرضی · دو ماه')),el('div','stat-grid',...[['متخصصان',this.roster.length,'users'],['کارفرمایان',new Set(orders.map(o=>o.client)).size,'user'],['پرونده‌ها',orders.length,'orders'],['تحویل‌شده',orders.filter(o=>o.stage===3).length,'check']].map(([t,n,ic])=>el('div','stat-cell',icon(ic,19),el('strong','',fa(n)),el('small','',t)))))};
- expertCard=(e,compact=false)=>h('article',{key:e.id,className:'expert-card '+(compact?'compact':'')},h('button',{className:'expert-main',onClick:()=>this.go('expert',{expert:e.id})},this.avatar(e),el('div','expert-info',el('strong','',e.name),el('small','muted',e.job),!compact&&el('div','tags',...e.skills.map(t=>el('span','tag',t))),el('span','rating',el('span','star','★'),' ',fa(e.rating),' ',el('small','muted',`(${fa(e.reviews)} نظر)`)))),!compact&&el('div','expert-side',this.favButton(e.id),el('small','muted',icon('pin',13),fa(e.km)+' کیلومتر'),el('small','muted',e.area)));
- home=()=>el('div','home-page',
-   el('section','hero',
-     el('div','hero-photo',h('img',{
-       src:'./assets/qeshm-villa-1200.webp',
-       srcSet:'./assets/qeshm-villa-640.webp 640w, ./assets/qeshm-villa-1200.webp 1200w',
-       sizes:'(min-width: 860px) 67vw, 100vw',width:1200,height:800,
-       alt:'ویلای مفهومی ساحلی با نمای سنگ آهک و سایه‌بان عمیق',fetchPriority:'high',
-     })),
-     el('div','hero-copy',
-       h('h1',{tabIndex:-1},'مدیریت هوشمند',h('br'),'پروژه‌های ساختمانی'),
-       el('p','','از برنامه‌ریزی تا تحویل.'),
-       btn('ثبت پروژه',()=>this.start('','','project'),'primary','plus'),
-     ),
-     h('svg',{className:'hero-sculpture',viewBox:'0 0 1200 460',preserveAspectRatio:'none','aria-hidden':true},h('defs',null,h('linearGradient',{id:'hero-teal',x1:'0%',x2:'100%',y1:'100%',y2:'0%'},h('stop',{offset:'0%',stopColor:'#215E62'}),h('stop',{offset:'100%',stopColor:'#0C343B'}))),h('path',{fill:'url(#hero-teal)',d:'M1200 0H854C772 0 716 35 661 100C607 164 567 234 608 305C650 379 758 420 815 460H1200Z'})),
-     h('svg',{className:'hero-waves',viewBox:'0 0 1200 120',preserveAspectRatio:'none','aria-hidden':true},
-       h('path',{fill:'var(--sage)',d:'M0 111C175 113 311 116 480 96C615 80 668 16 761 17C873 18 879 86 1004 96C1096 106 1154 103 1200 96V120H0Z'}),
-       h('path',{fill:'var(--paper)',d:'M0 108C180 108 326 113 480 103C611 95 702 65 772 74C880 87 1012 117 1200 103V120H0Z'}),
-     ),
-   ),
-   el('div','content home-content',
-     h('section',{className:'service-grid','aria-label':'دسترسی سریع'},...homeServices.map(([id,text,ic])=>
-       btn(text,id==='request'?()=>this.start():()=>this.go(id,id==='experts'?{category:'all',query:''}:id==='categories'?{query:''}:{}),
-         'service-tile',ic,{key:id}))),
-     el('section','assistant-feature gallery-assistant',
-       el('div','plan-image',h('img',{src:'./assets/civil-plan.svg',alt:'',loading:'lazy',width:640,height:330})),
-       h('button',{className:'assistant-entry',type:'button',onClick:()=>this.go('ai')},el('span','feature-icon',icon('spark',23)),el('div','',el('h2','','دستیار پروژه'),el('small','muted','برآورد و راهنمای درخواست')),icon('left',19)),
-       img('villa3','feature-photo','تصویر الهام‌بخش معماری'),
-     ),
-     this.roleSummary(),
-     this.projectOverview(),
-     this.demoStats(),
-     el('section','discovery-block',
-       heading('متخصصان نمونهٔ قشم','مشاهدهٔ همه',()=>this.searchExperts(),'users'),
-       h('form',{className:'searchbar',onSubmit:e=>{e.preventDefault();this.searchExperts('all',this.state.query);}},
-         h('input',{value:this.state.query,onChange:e=>this.setState({query:e.target.value}),
-           placeholder:'نام یا تخصص', 'aria-label':'جستجوی خدمات و متخصصان'}),
-         h('button',{type:'submit','aria-label':'جستجو'},icon('search',21))),
-       el('div','expert-strip',...this.roster.slice(0,3).map(e=>this.expertCard(e,true))),
-     ),
-
-   ),
- );
- categoryPage=()=>el('div','content',this.title('دسته‌بندی خدمات'),this.field('جستجوی خدمت',this.state.query,v=>this.setState({query:v}),{placeholder:'نام خدمت'}),el('div','category-grid',...categories.filter(c=>!this.state.query||c[1].includes(this.state.query)||c[3].includes(this.state.query)).map(([id,t,ic,sub])=>h('button',{key:id,className:'category-card',onClick:()=>this.chooseCategory(id)},el('span','icon-square',icon(ic,29)),el('div','',el('strong','',t),el('small','muted',sub)),icon('left',17)))));
- expertsPage=()=>{let es=this.roster.filter(e=>(this.state.category==='all'||e.tags.includes(this.state.category))&&(!this.state.query||[e.name,e.job,...e.skills,...e.tags.map(label)].join(' ').includes(this.state.query)));es.sort((a,b)=>this.state.sort==='near'?a.km-b.km:this.state.sort==='years'?b.years-a.years:b.rating-a.rating);return el('div','content',this.title('متخصصان ساختمان'),h('div',{className:'discovery-search searchbar'},icon('search',21),h('input',{'aria-label':'جستجوی متخصص',value:this.state.query,onChange:e=>this.setState({query:e.target.value}),placeholder:'دنبال چه متخصصی هستید؟'})),el('div','filter-row',h('label',{className:'select-wrap'},icon('sliders',19),h('select',{'aria-label':'فیلتر تخصص',value:this.state.category,onChange:e=>this.setState({category:e.target.value})},h('option',{value:'all'},'همه تخصص‌ها'),...categories.filter(c=>!['material','special','estimate'].includes(c[0])).map(c=>h('option',{key:c[0],value:c[0]},c[1])))),h('select',{'aria-label':'مرتب‌سازی',value:this.state.sort,onChange:e=>this.setState({sort:e.target.value})},h('option',{value:'rating'},'بالاترین امتیاز'),h('option',{value:'near'},'نزدیک‌ترین'),h('option',{value:'years'},'بیشترین سابقه'))),el('div','chips',...['all','electric','plumbing','paint','renovate'].map(id=>btn(id==='all'?'همه تخصص‌ها':({electric:'برقکاری',plumbing:'لوله‌کشی',paint:'نقاشی',renovate:'بازسازی'}[id]||label(id)),()=>this.setState({category:id}),this.state.category===id?'chip active':'chip',undefined,{'aria-pressed':this.state.category===id}))),el('p','results-count',fa(es.length)+' متخصص نمونه در قشم'),...es.map(e=>this.expertCard(e)),!es.length&&el('div','empty','متخصصی برای این فیلتر یافت نشد.',btn('نمایش همه',()=>this.setState({query:'',category:'all'}))))};
- expertPage=()=>{let e=this.getExpert(this.state.expert);return el('div','content',this.title('پروفایل متخصص'),el('section','profile-hero',h('img',{src:'./assets/qeshm-villa-640.webp',srcSet:'./assets/qeshm-villa-640.webp 640w, ./assets/qeshm-villa-1200.webp 1200w',sizes:'(min-width: 600px) 90vw, 100vw',className:'profile-bg',alt:'',decoding:'async'}),el('div','profile-person',this.avatar(e,'avatar large'),el('div','',el('h2','',e.name),el('p','',e.job),el('strong','rating','★ '+fa(e.rating)+' ('+fa(e.reviews)+' نظر نمونه)')),this.favButton(e.id))),el('div','metrics',...[[fa(e.years)+' سال','سابقه فعالیت','hardhat'],['قشم','محل فعالیت','pin'],['نمونه','وضعیت پروفایل','shield']].map(([t,s,i])=>el('div','metric',icon(i,23),el('strong','',t),el('small','muted',s)))),heading('نمونه پروژه‌ها',null,null,'camera'),el('div','portfolio',...['villa1','villa2','villa3'].map(id=>img(id,'','نمونه طرح معماری'))),el('section','panel',heading('درباره من'),el('p','',`پروفایل نمایشی ${e.name} با سابقه ${fa(e.years)} سال در خدمات ساختمان. اطلاعات برای نمایش قابلیت‌های اپلیکیشن است.`)),heading('خدمات ارائه‌شده'),el('div','chips',...e.skills.map(s=>el('span','chip',s))),heading('نظرات مشتریان'),el('div','panel',el('strong','rating','★ ۵'),el('p','','نمونه نظر: اجرای دقیق و خوش‌قولی متخصص.')),el('div','action-row',btn('درخواست همکاری',()=>this.start(e.tags[0],e.id),'primary','orders'),btn('پیام',()=>this.props.actor?this.contactExpert(e.id):this.go('conversation',{chat:e.id}),'secondary','chat')))};
- photoInput=()=>h('label',{className:'upload'},this.state.draft.photo?h('img',{src:this.state.draft.photo,alt:'تصویر درخواست'}):icon('camera',30),el('span','',this.state.draft.photo?'تغییر عکس':'افزودن عکس'),h('input',{type:'file',accept:'image/*',onChange:e=>{let file=e.target.files?.[0];if(!file)return;if(!file.type.startsWith('image/')||file.size>12*1024*1024){this.notify('تصویر حداکثر ۱۲ مگابایت باشد.');return}const rd=new FileReader();rd.onload=()=>{let im=new Image();im.onload=()=>{let c=document.createElement('canvas'),scale=Math.min(1,1600/Math.max(im.width,im.height));c.width=im.width*scale;c.height=im.height*scale;c.getContext('2d').drawImage(im,0,0,c.width,c.height);let result=c.toDataURL('image/jpeg',.9);for(const q of [.84,.76,.66]){if(result.length<1400000)break;result=c.toDataURL('image/jpeg',q)}if(result.length>=1400000){this.notify('حجم تصویر بیش از ظرفیت ذخیره آزمایشی است.');return}this.update('photo',result)};im.onerror=()=>this.notify('تصویر قابل خواندن نیست.');im.src=rd.result};rd.readAsDataURL(file)}}));
- request=()=>{if(this.props.actor&&this.props.actor.role!=='client')return el('div','content',this.title('ثبت درخواست'),el('div','panel',el('p','','ثبت سفارش با حساب مشتری انجام می‌شود. برای ثبت سفارش شخصی به حساب مشتری وارد شوید.'),btn('تغییر حساب',this.props.onSignOut,'primary big')));let {draft:d,step}=this.state;const project=d.kind==='project';let next=()=>{if(step===0&&!validateRequest(d)){this.notify(project?'نام پروژه، خدمت، آدرس و شرح حداقل ۸ حرفی را وارد کنید.':'خدمت، آدرس و شرح حداقل ۸ حرفی را وارد کنید.');return}if(step===2){if(this.props.actor){try{const next=createCase(this.state.roleData,this.props.actor,{...d,title:project?d.projectName:label(d.category)});if(this.saveRole(next)){this.openCase(next.orders[0].id);this.notify('درخواست آزمایشی ثبت شد.');}}catch(e){this.notify(e.message)}return;}let order=createOrder(d,Date.now().toString(36).toUpperCase());this.commit(data=>({...data,orders:[order,...data.orders]}));this.go('tracking',{order:order.id});this.notify('درخواست در نسخه نمایشی ثبت شد.');return}this.setState({step:step+1})};return el('div','content',this.title(project?'ثبت پروژه':'ثبت درخواست'),el('div','stepper request-stepper',...['جزئیات درخواست','انتخاب متخصص','بررسی و ثبت'].map((s,i)=>el('div','step '+(i<=step?'on':''),el('span','step-num',icon(i<step?'check':['orders','users','shield'][i],19)),el('small','',s)))),step===0?el('div','form-stack',project&&this.field('نام پروژه',d.projectName,v=>this.update('projectName',v),{maxLength:90,required:true}),h('label',{className:'field'},el('span','field-label','خدمت انتخاب‌شده'),h('select',{value:d.category,onChange:e=>this.update('category',e.target.value)},h('option',{value:''},'انتخاب خدمت'),...categories.filter(c=>!['material','special','estimate'].includes(c[0])).map(c=>h('option',{value:c[0],key:c[0]},c[1])))),this.field('آدرس محل خدمت',d.address,v=>this.update('address',v),{placeholder:'قشم، محله، خیابان'}),el('div','two-cols',this.field('تاریخ موردنظر',d.date,v=>this.update('date',v),{type:'date'}),this.field('بودجه (تومان)',d.budget,v=>this.update('budget',v),{type:'number',min:0,placeholder:'اختیاری'})),this.field('شرح درخواست',d.description,v=>this.update('description',v),{multiline:true,placeholder:'مشکل یا کار موردنظر را توضیح دهید'}),el('div','panel upload-row',el('div','',el('strong','','بارگذاری عکس (اختیاری)'),el('p','muted','برای بررسی بهتر از محل پروژه عکس بفرستید.')),this.photoInput(),d.photo&&btn('حذف عکس',()=>this.update('photo',''),'text-btn'))):step===1?el('div','form-stack',el('h2','','متخصص پیشنهادی'),h('label',{className:'panel radio-option'},h('input',{type:'radio',name:'expert',checked:!d.expert,onChange:()=>this.update('expert','')}),'انتخاب متخصص پس از ثبت درخواست'),...this.roster.filter(e=>e.tags.includes(d.category)||e.id===d.expert).map(e=>h('label',{className:'panel radio-option'},h('input',{type:'radio',name:'expert',checked:d.expert===e.id,onChange:()=>this.update('expert',e.id)}),this.avatar(e),el('div','',el('strong','',e.name),el('small','muted',e.job))))):el('div','panel summary',el('h2','','بررسی و تأیید'),project&&el('p','',d.projectName),el('p','',label(d.category)),el('p','',d.address),el('p','',d.description),el('p','',d.expert?this.getExpert(d.expert).name:'انتخاب بعدی'),d.budget&&el('p','',money(d.budget)),d.photo&&h('img',{className:'request-photo',src:d.photo,alt:'تصویر درخواست'})),el('div','action-row',step>0&&btn('مرحله قبل',()=>this.setState({step:step-1})),btn(step===2?(project?'ثبت نهایی پروژه':'ثبت نهایی درخواست'):'ادامه',next,'primary big')))};
- orders=()=>{const all=this.activeOrders;const f=this.state.orderFilter;const visible=all.filter(o=>f==='all'||(f==='project'?o.kind==='project':f==='service'?o.kind!=='project':f==='done'?o.stage===3:o.stage<3&&o.status!=='cancelled'));return el('div','content orders-workspace',this.title('پروژه‌ها و درخواست‌ها'),this.demoStats(),el('div','action-row',btn('ثبت پروژه',()=>this.start('','','project'),'primary','plus'),btn('ثبت درخواست جدید',()=>this.start(),'secondary','orders')),el('div','chips order-filters',...[['all','همه'],['project','پروژه‌ها'],['service','درخواست‌ها'],['active','در جریان'],['done','تحویل‌شده']].map(([id,t])=>btn(t,()=>this.setState({orderFilter:id}),f===id?'chip active':'chip',undefined,{'aria-pressed':f===id}))),el('div','orders-grid',...visible.map(o=>h('button',{key:o.id,className:'panel order-card'+(o.demo?' demo-order':''),onClick:()=>this.openCase(o.id)},o.photo?orderImage(o,'order-thumb','تصویر نمونه یا پیوست پروژه'):el('span','order-thumb order-placeholder',icon('orders',24)),el('div','order-copy',el('strong','',o.projectName||o.title||label(o.category)),el('p','muted',o.client||o.description),el('small','muted',o.demo?'نمونه · '+(o.expert?this.getExpert(o.expert).name:'تخصیص‌نیافته'):'#'+o.id),h('progress',{value:o.stage,max:3,'aria-label':'مرحلهٔ پیشرفت'})),el('span','status stage-'+o.stage,this.props.actor?states[o.status]:stages[o.stage]),icon('left',16)))),!visible.length&&el('div','empty',icon('orders',42),el('h2','','هنوز درخواستی ندارید'),el('p','muted','در این بخش پرونده‌ای ثبت نشده است.')))};
  changeOrder=(id,fn)=>this.commit(d=>({...d,orders:d.orders.map(o=>o.id===id?fn(o):o)}));
- tracking=()=>{if(this.props.actor)return this.roleTracking();let o=this.state.data.orders.find(o=>o.id===this.state.order);if(!o)return this.orders();let e=o.expert?this.getExpert(o.expert):null;return el('div','content',this.title(o.kind==='project'?'پیگیری پروژه':'پیگیری درخواست',o.projectName||o.title),o.demo&&el('div','demo-case-note',icon('orders',18),'پرونده ساختگی برای ارائه · نه پروژه واقعی'),o.photo&&o.demo&&orderImage(o,'case-photo','تصویر مفهومی پروژه؛ نمونه نمایشی'),el('div','meta-row',el('span','chip',icon('orders',16),'درخواست #'+o.id),el('span','chip',icon('pin',16),o.address)),el('div','stepper',...stages.map((s,i)=>el('div','step '+(i<=o.stage?'on':'')+(i<o.stage?' done':''),el('span','step-num',icon(i<o.stage?'check':['orders','user','wrench','check'][i],23)),el('small','',s)))),el('div','progress-card',img('work','','تصویر اجرای نمونه'),el('div','',el('h2','','پیشرفت خدمت'),el('p','',stages[o.stage]),el('small','muted','بر اساس مرحله ثبت‌شده')),h('div',{className:'ring',role:'progressbar','aria-label':'پیشرفت','aria-valuenow':Math.round(o.stage/3*100)},
-  h('svg',{viewBox:'0 0 80 80','aria-hidden':true},
-    h('circle',{cx:40,cy:40,r:34}),
-    h('circle',{cx:40,cy:40,r:34,pathLength:100,strokeDasharray:100,strokeDashoffset:100-o.stage/3*100}),
-  ),el('strong','',fa(Math.round(o.stage/3*100))+'٪'))),el('div','panel',heading('متخصص مسئول'),e?el('div','assigned',this.avatar(e),el('div','',el('strong','',e.name),el('p','muted',e.job)),btn('چت با متخصص',()=>this.go('conversation',{chat:e.id}),'secondary','chat')):el('div','',el('p','muted','هنوز متخصص انتخاب نشده است.'),h('select',{'aria-label':'انتخاب متخصص',value:'',onChange:ev=>this.changeOrder(o.id,v=>({...v,expert:ev.target.value}))},h('option',{value:''},'انتخاب متخصص'),...this.roster.filter(e=>e.tags.includes(o.category)).map(e=>h('option',{value:e.id},e.name))))),o.demo&&el('div','panel case-team',heading('تیم و اطلاعات پروژه'),el('p','muted',o.client),el('div','team-list',...[o.expert,...(o.team||[])].filter(Boolean).map(id=>{const member=this.getExpert(id);return el('div','team-member',this.avatar(member),el('div','',el('strong','',member.name),el('small','muted',member.job)))}))),el('div','panel details',o.demo&&el('div','',el('strong','','بودجه نمونه'),el('span','',money(o.budget))),o.demo&&el('div','',el('strong','','تاریخ ثبت'),el('span','',new Date(o.created).toLocaleDateString('fa-IR'))),el('div','',el('strong','','نوع خدمت'),el('span','',label(o.category))),el('div','',el('strong','','وضعیت پرداخت'),el('span','muted','پرداخت واقعی فعال نیست')),el('div','',el('strong','','زمان موردنظر'),el('span','',o.date||'تعیین نشده')),el('div','',el('strong','','شرح'),el('span','',o.description))),o.stage<3?btn(['تأیید انتخاب متخصص','شروع اجرا (نمایشی)','تأیید پایان کار'][o.stage],()=>{try{let n=advance(o);this.changeOrder(o.id,()=>n)}catch{this.notify('ابتدا متخصص را انتخاب کنید.')}},'primary big','check'):el('div','panel',el('h2','','خدمت انجام شد'),this.state.data.reviews[o.id]?el('div','',el('p','rating','نظر ثبت شد: '+fa(this.state.data.reviews[o.id].rating)+' از ۵'),el('p','muted',this.state.data.reviews[o.id].text)):el('div','',el('div','stars',...[1,2,3,4,5].map(n=>h('button',{className:n<=this.state.rating?'star':'','aria-label':fa(n)+' ستاره',onClick:()=>this.setState({rating:n})},'★'))),this.field('نظر شما',this.state.review,v=>this.setState({review:v}),{multiline:true}),btn('ثبت نظر',()=>{this.commit(d=>({...d,reviews:{...d.reviews,[o.id]:{rating:this.state.rating,text:this.state.review}}}));this.notify('نظر ثبت شد')},'primary big'))))};
- productCard=p=>el('article','product-card',el('div','product-image',img(p.id,'',p.name),this.favButton('product:'+p.id)),el('strong','',p.name),el('small','muted',p.unit),el('strong','price',money(p.price)),btn('افزودن به سبد',()=>{this.cart(p.id,1);this.notify('به سبد اضافه شد')},'secondary','cart'));
- market=()=>el('div','content',this.title('بازار مصالح'),h('div',{className:'market-top'},h('div',{className:'searchbar market-search'},icon('search',20),h('input',{'aria-label':'جستجو در مصالح',value:this.state.marketQuery,onChange:e=>this.setState({marketQuery:e.target.value}),placeholder:'جستجو در مصالح…'})),btn('سبد خرید ('+fa(Object.values(this.state.data.cart).reduce((a,b)=>a+b,0))+')',()=>this.go('cart'),'secondary','cart')),el('div','chips',...['all',...products.map(p=>p.id)].map(id=>btn(id==='all'?'همه دسته‌ها':({cement:'سیمان',steel:'میلگرد',tile:'کاشی',paint:'رنگ',pipe:'لوله',block:'بلوک'}[id]||products.find(p=>p.id===id).name),()=>this.setState({marketFilter:id}),this.state.marketFilter===id?'chip active':'chip',({all:'grid',cement:'layers',steel:'brick',tile:'grid',paint:'paint',pipe:'drop',block:'brick'})[id]))),el('div','market-banner',img('materials','','مصالح ساختمانی'),el('div','',el('h2','','مصالح پروژه‌تان را تأمین کنید'),el('p','muted','سیمان، میلگرد، کاشی، رنگ و لوله'),el('small','muted','تصاویر نمونهٔ نوع مصالح؛ قیمت و مشخصات نمایشی'))),heading('محصولات ویژه',null,null,'cart'),el('div','product-grid',...products.filter(p=>(this.state.marketFilter==='all'||p.id===this.state.marketFilter)&&p.name.includes(this.state.marketQuery)).map(this.productCard)),h('a',{href:'./assets/MEDIA-CREDITS.html',className:'muted',target:'_blank',rel:'noopener noreferrer'},'منابع تصاویر مصالح'),heading('تأمین‌کنندگان نمونه'),...['توزیع مصالح قشم','بازرگانی خلیج فارس','رنگ و پوشش جنوب'].map(n=>el('div','panel supplier',icon('layers',29),el('div','',el('strong','',n),el('small','muted','اطلاعات نمونه؛ نیازمند احراز و اتصال')),btn('محصولات',()=>{this.setState({marketFilter:'all',marketQuery:''});window.scrollTo(0,0)},'secondary'))));
- cartPage=()=>el('div','content',this.title('سبد خرید'),...products.filter(p=>this.state.data.cart[p.id]).map(p=>el('div','panel cart-item',img(p.id,'product-thumb'),el('div','',el('strong','',p.name),el('p','price',money(p.price))),el('div','quantity',btn('',()=>this.cart(p.id,-1),'icon-btn','minus',{'aria-label':'کاهش تعداد '+p.name}),fa(this.state.data.cart[p.id]),btn('',()=>this.cart(p.id,1),'icon-btn','plus',{'aria-label':'افزایش تعداد '+p.name})))),el('div','panel',el('h2','','جمع کل'),el('strong','price',money(cartTotal(this.state.data.cart,products)))),el('p','muted','این سبد فقط برای محاسبه و آماده‌سازی استعلام است. خرید و پرداخت واقعی هنوز متصل نیست.'),btn('بازگشت به بازار',()=>this.tab('market'),'primary big'));
- favorites=()=>el('div','content',this.title('علاقه‌مندی‌ها'),...this.roster.filter(e=>this.state.data.favorites.includes(e.id)).map(e=>this.expertCard(e)),el('div','product-grid',...products.filter(p=>this.state.data.favorites.includes('product:'+p.id)).map(this.productCard)),!this.state.data.favorites.length&&el('div','empty',icon('heart',42),el('h2','','علاقه‌مندی‌ای ثبت نشده است')));
- messages=()=>this.props.actor?this.roleInbox():el('div','content',this.title('پیام‌ها','گفت‌وگوهای ذخیره‌شده روی همین دستگاه'),...this.roster.map(e=>h('button',{className:'panel message-list',onClick:()=>this.go('conversation',{chat:e.id})},this.avatar(e),el('div','',el('strong','',e.name),el('small','muted',this.state.data.messages.filter(m=>m.expert===e.id).at(-1)?.text||'شروع گفت‌وگو')),icon('left',18))));
- conversation=()=>{if(this.props.actor)return this.roleConversation();let e=this.getExpert(this.state.chat);return el('div','content',this.title(e.name,'گفت‌وگوی نمایشی؛ ارسال واقعی غیرفعال'),el('div','chat-area',...this.state.data.messages.filter(m=>m.expert===e.id).map(m=>el('div','bubble mine',m.text,el('small','muted','ذخیره محلی')))),h('form',{className:'searchbar static',onSubmit:ev=>{ev.preventDefault();if(!this.state.msg.trim())return;this.commit(d=>({...d,messages:[...d.messages,{expert:e.id,text:this.state.msg.trim(),at:new Date().toISOString()}]}));this.setState({msg:''})}},h('input',{value:this.state.msg,onChange:ev=>this.setState({msg:ev.target.value}),placeholder:'پیام خود را بنویسید…','aria-label':'پیام',maxLength:1000}),h('button',{type:'submit',className:'orange','aria-label':'ارسال نمایشی'},icon('send',23))))};
- profile=()=>{let p=this.state.data.profile;return el('div','content',this.title('پروفایل'),el('div','panel account',icon('user',48),el('h2','',p.name||'کاربر مهمان'),el('small','muted','حساب محلی نمایشی؛ بدون ورود واقعی')),el('div','account-shortcuts',btn('سفارش‌ها',()=>this.go('orders'),'secondary','orders'),btn('علاقه‌مندی‌ها',()=>this.go('favorites'),'secondary','heart'),btn('بازار مصالح',()=>this.go('market'),'secondary','cart')),this.field('نام و نام خانوادگی',p.name,v=>this.commit(d=>({...d,profile:{...d.profile,name:v}}))),this.field('شهر',p.city,v=>this.commit(d=>({...d,profile:{...d.profile,city:v}}))),btn('ذخیره مشخصات',()=>this.notify('مشخصات روی دستگاه ذخیره شد'),'primary big'),this.roleProfile(),el('div','panel',el('strong','','حریم خصوصی'),el('p','muted','داده‌ها فقط در مرورگر ذخیره می‌شوند. از وارد کردن اطلاعات حساس خودداری کنید.')))};
- calculator=()=>{const s=this.state;return h('section',{id:'estimate',className:'panel form-stack'},el('h2','','برآورد هزینه ساخت'),el('p','muted','مبلغ هر مترمربع را از استعلام معتبر وارد کنید؛ قیمت بازار فرض نشده است.'),this.field('زیربنا (مترمربع)',s.area,v=>this.setState({area:v,estimateResult:null}),{type:'number',min:1}),el('div','two-cols',this.field('حداقل هزینه هر متر (تومان)',s.low,v=>this.setState({low:v,estimateResult:null}),{type:'number',min:1}),this.field('حداکثر هزینه هر متر (تومان)',s.high,v=>this.setState({high:v,estimateResult:null}),{type:'number',min:1})),btn('محاسبه برآورد',()=>{try{this.setState({estimateResult:estimate(+s.area,+s.low,+s.high)})}catch{this.notify('زیربنا و دو نرخ معتبر وارد کنید.')}},'primary big'),s.estimateResult&&el('div','estimate-result',el('strong','price',money(s.estimateResult[0])+' تا '+money(s.estimateResult[1])),el('small','muted','برآورد اولیه؛ بدون زمین، مجوز و ریسک‌های پروژه مگر در نرخ ورودی لحاظ شده باشند.'),btn('چاپ / دریافت PDF',()=>window.print(),'secondary','orders')));};
- estimatePage=()=>el('div','content',this.title('برآورد هزینه'),this.calculator());
- ai=()=>{let s=this.state;return el('div','content',this.title('دستیار پروژه','راهنمای ثابت ساخت‌وساز و محاسبهٔ هزینه'),el('div','assistant-intro',el('span','feature-icon',icon('spark',28)),el('div','',el('strong','','راهنمای ثبت درخواست و انتخاب خدمات'),el('p','','برای محاسبه هزینه، انتخاب متخصص و مصالح راهنمایی می‌کنم.'))),el('div','quick-links',btn('برآورد هزینه',()=>this.go('estimate'),'primary','calc'),btn('انتخاب متخصص',()=>this.searchExperts(),'secondary','hardhat'),btn('خرید مصالح',()=>this.go('market'),'secondary','cart')),h('details',{className:'estimate-accordion'},h('summary',null,icon('calc',21),'برآورد هزینه'),el('div','accordion-content',this.calculator())),heading('راهنمای درخواست'),h('form',{className:'searchbar static',onSubmit:e=>{e.preventDefault();let q=s.aiQuestion.trim();if(!q)return;let r=/هزینه|قیمت|برآورد/.test(q)?'برای برآورد، زیربنا و نرخ معتبر هر متر را در بخش بالا وارد کنید.':/برق|نشتی|تعمیر|کولر/.test(q)?'خدمت مرتبط را انتخاب کنید، شرح و تصویر مشکل را ثبت کنید. تشخیص ایمنی باید توسط متخصص انجام شود.':'از بخش دسته‌بندی خدمات، متخصص یا مصالح موردنیاز را انتخاب کنید. این پاسخ راهنمای ثابت است، نه مدل هوش مصنوعی.';this.setState({aiReply:r})}},h('input',{value:s.aiQuestion,onChange:e=>this.setState({aiQuestion:e.target.value}),placeholder:'سؤال خود را بنویسید…','aria-label':'سؤال'}),h('button',{type:'submit','aria-label':'ارسال'},icon('send',23))),s.aiReply&&el('div','bubble',s.aiReply),el('small','muted','اتصال به مدل هوش مصنوعی واقعی در این نسخه فعال نیست.'))};
-
- roleSummary=()=>{const actor=this.props.actor;if(!actor)return null;const os=this.activeOrders;const waiting=os.filter(o=>allowed(actor,o).some(x=>x!=='message')).length;const inbox=threadsFor(actor,this.state.roleData);return el('section','role-summary',el('div','role-summary-copy',el('h2','',actor.role==='admin'?'نمای مدیریت':actor.role==='expert'?'میز کار من':'حساب من'),el('small','muted',this.state.data.profile.name)),el('div','role-summary-actions',btn(fa(waiting)+' نیازمند اقدام',()=>this.go('orders'),'secondary','orders'),btn(fa(inbox.length)+' گفتگو',()=>this.go('messages'),'secondary','chat'),actor.role==='admin'&&btn('مدیریت سیویل',()=>this.go('management'),'primary','shield')))};
- roleProfile=()=>{const actor=this.props.actor;if(!actor)return null;return el('div','panel',heading('حساب '+roles[actor.role]),actor.role==='expert'&&h('label',{className:'portal-availability'},h('input',{type:'checkbox',checked:this.state.roleData.availability[actor.id]!==false,onChange:e=>this.saveRole({...this.state.roleData,availability:{...this.state.roleData.availability,[actor.id]:e.target.checked}})}),'آماده دریافت کار (نمایشی)'),actor.role==='admin'&&btn('مدیریت سیویل',()=>this.go('management'),'primary big'),btn('خروج و تغییر حساب',this.props.onSignOut,'secondary big'))};
- management=()=>{if(this.props.actor?.role!=='admin')return this.home();const os=this.activeOrders;return el('div','content',this.title('مدیریت سیویل','سناریوی آزمایشی شبکه'),this.demoStats(),el('div','action-row',btn('همه پرونده‌ها',()=>this.go('orders'),'primary','orders'),btn('شبکه متخصصان',()=>this.searchExperts(),'secondary','users')),el('div','panel',heading('وضعیت پرونده‌ها'),...Object.entries(states).map(([k,t])=>el('div','management-row',el('span','',t),el('strong','',fa(os.filter(o=>o.status===k).length))))),el('div','panel',heading('کارفرمایان نمونه'),...clients.map(c=>el('div','management-row',el('span','',c.name),el('strong','',fa(os.filter(o=>o.clientId===c.id).length)+' پرونده')))))};
- roleTracking=()=>{const actor=this.props.actor,o=this.activeOrders.find(x=>x.id===this.state.order);if(!o)return this.orders();const acts=allowed(actor,o),f=this.state.roleForm;const labels={assign:'تخصیص متخصص',accept:'پذیرش کار',decline:'رد پیشنهاد کار',quote:'ارسال پیشنهاد قیمت',approve:'تأیید قیمت',revise:'درخواست اصلاح قیمت',start:'شروع اجرا',report:'ثبت گزارش پیشرفت',submit:'ارسال گزارش پایان کار',confirm:'تأیید تحویل',rework:'درخواست اصلاح اجرا',review:'ثبت امتیاز',cancel:'لغو درخواست',message:'ارسال پیام',create:'ثبت درخواست'};const has=x=>acts.includes(x);return el('div','content role-case',this.title(o.kind==='project'?'پیگیری پروژه':'پیگیری درخواست'),el('div','section-heading',h('h2',{},o.title||label(o.category)),el('span','status stage-'+o.stage,states[o.status])),el('p','muted','پرونده آزمایشی · '+o.id),o.photo&&orderImage(o,'case-photo','تصویر نمونه یا پیوست پروژه'),el('div','panel',el('div','stepper',...stages.map((s,i)=>el('div','step '+(i<=o.stage?'on':''),el('span','step-num',icon(i<o.stage?'check':['orders','user','wrench','check'][i],23)),el('small','',s)))),h('progress',{value:o.stage,max:3,'aria-label':'مرحلهٔ پیشرفت'})),el('div','panel details',el('div','',el('strong','','شرح'),el('span','',o.description)),el('div','',el('strong','','کارفرما'),el('span','',o.client)),el('div','',el('strong','','محل اجرا'),el('span','',o.address)),el('div','',el('strong','','زمان پیشنهادی'),el('span','',o.date||'تعیین نشده')),o.budget!=null&&o.budget!==''&&el('div','',el('strong','','بودجه پیشنهادی مشتری'),el('span','',money(o.budget))),o.quote!=null&&el('div','',el('strong','','پیشنهاد قیمت'),el('span','',money(o.quote))),el('div','',el('strong','','پرداخت'),el('span','muted','نمایشی؛ پرداخت واقعی فعال نیست'))),el('div','panel case-team',heading('تیم اجرایی'),...(!o.expert?[el('p','muted','هنوز متخصص تخصیص نیافته است.')]:[el('div','team-list',...[o.expert,...(o.team||[])].map(id=>{const e=this.getExpert(id);return el('div','team-member',this.avatar(e),el('div','',el('strong','',e.name),el('small','muted',e.job))) }))])),el('section','panel portal-actions',heading('اقدام بعدی'),has('assign')&&h('label',{className:'field'},el('span','field-label','متخصص مسئول'),h('select',{value:f.expert,onChange:e=>this.setRoleField('expert',e.target.value)},h('option',{value:''},'انتخاب متخصص'),...this.roster.filter(e=>e.tags.includes(o.category)).map(e=>h('option',{value:e.id,key:e.id},e.name)))),has('quote')&&this.field('قیمت پیشنهادی (تومان)',f.amount,v=>this.setRoleField('amount',v),{type:'number',min:1}),has('review')&&h('label',{className:'field'},el('span','field-label','امتیاز'),h('select',{value:f.rating,onChange:e=>this.setRoleField('rating',e.target.value)},...[1,2,3,4,5].map(n=>h('option',{value:n,key:n},fa(n))))),acts.some(x=>['report','submit','rework','review','message'].includes(x))&&this.field('متن گزارش یا پیام',f.text,v=>this.setRoleField('text',v),{multiline:true}),el('div','portal-action-row',...acts.map(x=>btn(labels[x],()=>this.roleAction(o.id,x),x==='cancel'||x==='decline'||x==='revise'||x==='rework'||x==='message'?'secondary':'primary'))),!acts.length&&el('p','muted','اقدامی برای نقش شما در این مرحله وجود ندارد.')),el('section','panel',heading('تاریخچه و پیام‌های پرونده'),...(o.events||[]).map((e,i)=>h('div',{key:i,className:'portal-event'},el('strong','',roles[e.role]+' · '+labels[e.action]),e.note&&el('p','',e.action==='quote'?money(e.note):e.note),el('small','muted',new Date(e.at).toLocaleString('fa-IR')))),!(o.events||[]).length&&el('p','muted','این پرونده از سناریوی نمونه ایجاد شده است.')),o.review&&el('section','panel',h('h2',null,'نظر مشتری'),el('p','rating','★ '+fa(o.review.rating)+' از ۵'),el('p','',o.review.text)))};
  contactExpert=id=>{const actor=this.props.actor;if(actor.role==='client')this.go('conversation',{thread:actor.id+':'+id,msg:''});else this.go('messages');};
- roleInbox=()=>{const actor=this.props.actor;const threads=threadsFor(actor,this.state.roleData);const cases=this.activeOrders.filter(o=>(o.messages||[]).length||['offered','quoted','submitted'].includes(o.status));return el('div','content',this.title('پیام‌ها','گفتگوها و اعلان‌های آزمایشی حساب شما'),heading('گفتگوها'),...threads.map(t=>{const client=clients.find(c=>c.id===t.client);const e=this.getExpert(t.expert);const name=actor.role==='expert'?client.name:actor.role==='admin'?client.name+' / '+e.name:e.name;return h('button',{key:t.key,className:'panel message-list',onClick:()=>this.go('conversation',{thread:t.key,msg:''})},actor.role==='expert'?el('span','avatar initial-avatar','ک'):this.avatar(e),el('div','',el('strong','',name),el('small','muted',t.messages.at(-1)?.text)),icon('left',18))}),!threads.length&&el('p','muted','هنوز گفتگویی ثبت نشده است.'),heading('اعلان‌های پروژه'),...cases.map(o=>h('button',{key:o.id,className:'panel message-list',onClick:()=>this.openCase(o.id)},icon('orders',24),el('div','',el('strong','',o.title||label(o.category)),el('small','muted',(o.messages||[]).at(-1)?.note||states[o.status])),icon('left',18))),!cases.length&&el('p','muted','اعلان تازه‌ای برای پرونده‌های شما وجود ندارد.'))};
- roleConversation=()=>{const actor=this.props.actor,[client,expert]=(this.state.thread||'').split(':');const existing=threadsFor(actor,this.state.roleData).find(t=>t.key===this.state.thread);const permitted=!!existing||(actor.role==='client'&&client===actor.id&&this.roster.some(e=>e.id===expert));if(!permitted)return this.roleInbox();const name=actor.role==='expert'?clients.find(c=>c.id===client)?.name:this.getExpert(expert).name;return el('div','content',this.title(name,'گفتگوی آزمایشی · ذخیره محلی'),el('div','chat-area',...(existing?.messages||[]).map(m=>el('div','bubble '+(m.from===actor.id?'mine':''),m.text,el('small','muted',new Date(m.at).toLocaleString('fa-IR'))))),actor.role!=='admin'&&h('form',{className:'searchbar static',onSubmit:e=>{e.preventDefault();try{if(this.saveRole(sendDirect(this.state.roleData,actor,client,expert,this.state.msg)))this.setState({msg:''});}catch(err){this.notify(err.message);}}},h('input',{value:this.state.msg,onChange:e=>this.setState({msg:e.target.value}),placeholder:'پیام خود را بنویسید…','aria-label':'پیام',maxLength:1000}),h('button',{type:'submit','aria-label':'ارسال نمایشی'},icon('send',23))))};
-
  render(){
    const s=this.state;
    const views={
@@ -220,8 +106,8 @@ export function createApp(React){const h=React.createElement;
      h('a',{className:'skip-link',href:'#civil-main'},'رفتن به محتوا'),
      this.header(),
      h('main',{id:'civil-main',className:'main-content page-'+s.page,tabIndex:-1},
-       s.storageError&&h('div',{className:'storage-notice',role:'alert'},'ذخیرهٔ محلی ناموفق بود.'),
-       h('div',{key:s.page,className:'view view-'+s.direction},views[s.page]()),
+       s.storageError&&h('div',{className:'storage-notice',role:'alert'},storageMessages[s.storageError]||storageMessages.write),
+       h('div',{key:s.page,className:'view view-'+s.direction},h(ViewBoundary,{onReset:()=>this.tab('home')},h(ViewContent,{renderView:views[s.page]||this.home}))),
      ),
      el('footer','site-footer',el('span','','CIVIL'),el('small','','نسخهٔ آزمایشی · داده‌های نمونه و ذخیرهٔ محلی')),
      this.nav(mobileRoutes,'bottom-nav','منوی موبایل'),

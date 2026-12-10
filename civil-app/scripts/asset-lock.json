@@ -1,0 +1,276 @@
+{
+  "version": 1,
+  "baseline": "5bede95493f43b61effc2ed67d01781c9409112b",
+  "assets": [
+    {
+      "path": "public/assets/IMAGE-SOURCES.md",
+      "bytes": 1538,
+      "gitBlobSha1": "07cf1d89b86e5f3753c9e9cc0db3a7a4ffd23910"
+    },
+    {
+      "path": "public/assets/MEDIA-CREDITS.html",
+      "bytes": 2687,
+      "gitBlobSha1": "412f25c7fc8e2321e8e0942153b52856d3a95c3f"
+    },
+    {
+      "path": "public/assets/Vazirmatn-OFL.txt",
+      "bytes": 4391,
+      "gitBlobSha1": "be66b3824e9772e75141e631695c5256f105fb57"
+    },
+    {
+      "path": "public/assets/Vazirmatn.woff2",
+      "bytes": 111152,
+      "gitBlobSha1": "a501289a85595158570b0c2badcb4608b042e748"
+    },
+    {
+      "path": "public/assets/ali.webp",
+      "bytes": 5308,
+      "gitBlobSha1": "c20b472cd41f31b25fd162b9d06b5dfa8c275ae0"
+    },
+    {
+      "path": "public/assets/arch.webp",
+      "bytes": 19010,
+      "gitBlobSha1": "e74955f13659faff07758c009eae3e32272d4f38"
+    },
+    {
+      "path": "public/assets/block.webp",
+      "bytes": 3886,
+      "gitBlobSha1": "a38272ff352937c346fc97d79d78f37fe414ab0b"
+    },
+    {
+      "path": "public/assets/catalog-block.webp",
+      "bytes": 155360,
+      "gitBlobSha1": "f5eb3c31316063f7ada79f929e04da79c9269835"
+    },
+    {
+      "path": "public/assets/catalog-cement.webp",
+      "bytes": 153092,
+      "gitBlobSha1": "d4c3734a74e4af97056d8ff4c228159d01c1f497"
+    },
+    {
+      "path": "public/assets/catalog-paint.webp",
+      "bytes": 135726,
+      "gitBlobSha1": "c711b9c03b5446586cd582a0ae1990f9cdd98f52"
+    },
+    {
+      "path": "public/assets/catalog-pipe.webp",
+      "bytes": 67524,
+      "gitBlobSha1": "50658cba110b8bec8a2b29b4d489af940fba4833"
+    },
+    {
+      "path": "public/assets/catalog-steel.webp",
+      "bytes": 367010,
+      "gitBlobSha1": "aa21d0f83df77793eb2d03458de43d74a552f96f"
+    },
+    {
+      "path": "public/assets/catalog-tile.webp",
+      "bytes": 32836,
+      "gitBlobSha1": "9400d4c0ff8e8d01ced39f8b9c234a3b8d0f15b1"
+    },
+    {
+      "path": "public/assets/cement.webp",
+      "bytes": 4706,
+      "gitBlobSha1": "dcea182f0284e4c482e7f2b2058792e1132e8b86"
+    },
+    {
+      "path": "public/assets/civil-mark-dark.svg",
+      "bytes": 290,
+      "gitBlobSha1": "c472ac3e48be4106069776d96a56aa5f2d257fe2"
+    },
+    {
+      "path": "public/assets/civil-mark.svg",
+      "bytes": 290,
+      "gitBlobSha1": "a7ff2aea64dbec60cb974d327ff537c87e145fb6"
+    },
+    {
+      "path": "public/assets/civil-plan.svg",
+      "bytes": 1012,
+      "gitBlobSha1": "56f898a57cfacb72a9cbe8ad0bfe55fec6828cbe"
+    },
+    {
+      "path": "public/assets/coast.webp",
+      "bytes": 18234,
+      "gitBlobSha1": "3ca604876279644fd35f09454daa508c089ee162"
+    },
+    {
+      "path": "public/assets/gallery-courtyard.webp",
+      "bytes": 667460,
+      "gitBlobSha1": "10f43c0a23586fa7022d8ee804071a6e48aaf218"
+    },
+    {
+      "path": "public/assets/gallery-residence.webp",
+      "bytes": 484064,
+      "gitBlobSha1": "3359af2af450be68d96c90df2abb89becee75438"
+    },
+    {
+      "path": "public/assets/gallery-villa.webp",
+      "bytes": 685366,
+      "gitBlobSha1": "608a215fe8e143eb7affbb5cdf18c4b87523c767"
+    },
+    {
+      "path": "public/assets/hossein.webp",
+      "bytes": 5272,
+      "gitBlobSha1": "4d9c5f83fa3108d2c60a68240717346ee6bdf141"
+    },
+    {
+      "path": "public/assets/materials.webp",
+      "bytes": 35716,
+      "gitBlobSha1": "2442bf43db6d89d835aba4ab55b349e20c457418"
+    },
+    {
+      "path": "public/assets/mohsen.webp",
+      "bytes": 4796,
+      "gitBlobSha1": "b9d0a86f1dcd447ceeec0e0047e1f3a5df654b27"
+    },
+    {
+      "path": "public/assets/paint.webp",
+      "bytes": 3688,
+      "gitBlobSha1": "7741d14c2aeb32c309598b5bb65459433f45b924"
+    },
+    {
+      "path": "public/assets/pipe.webp",
+      "bytes": 4382,
+      "gitBlobSha1": "3c17e635785a69b090d4a014e66e242805a4234a"
+    },
+    {
+      "path": "public/assets/portrait-ali.webp",
+      "bytes": 63474,
+      "gitBlobSha1": "b96dc84dfefe0819f3d4b1e0b16d89beaca95983"
+    },
+    {
+      "path": "public/assets/portrait-d10.webp",
+      "bytes": 40324,
+      "gitBlobSha1": "f6afae854efce5ba6dc475a853153f088edf3645"
+    },
+    {
+      "path": "public/assets/portrait-d11.webp",
+      "bytes": 63970,
+      "gitBlobSha1": "c032e9bff94d02f27e4db63f30c26ed549dbed35"
+    },
+    {
+      "path": "public/assets/portrait-d12.webp",
+      "bytes": 50564,
+      "gitBlobSha1": "831447edd8128a16850da47a13a351fe50136741"
+    },
+    {
+      "path": "public/assets/portrait-d13.webp",
+      "bytes": 45360,
+      "gitBlobSha1": "75b88e28c0a42d828f03f8fba231aa96d124e096"
+    },
+    {
+      "path": "public/assets/portrait-d14.webp",
+      "bytes": 30402,
+      "gitBlobSha1": "661401c5b3ef5a3691d908f3e0cd70aaab7385a4"
+    },
+    {
+      "path": "public/assets/portrait-d15.webp",
+      "bytes": 30892,
+      "gitBlobSha1": "33b7f4836f85b98cd93e5650020e0bb171f46252"
+    },
+    {
+      "path": "public/assets/portrait-d6.webp",
+      "bytes": 54052,
+      "gitBlobSha1": "3d9f13f1cc609db07dcae39b99c37f766058387d"
+    },
+    {
+      "path": "public/assets/portrait-d7.webp",
+      "bytes": 49100,
+      "gitBlobSha1": "88cd4d0fcb39b1c3d1d534c539ed93385a615935"
+    },
+    {
+      "path": "public/assets/portrait-d8.webp",
+      "bytes": 93112,
+      "gitBlobSha1": "e054564e36183dc1703f191607183fa2b7c4fe07"
+    },
+    {
+      "path": "public/assets/portrait-d9.webp",
+      "bytes": 77118,
+      "gitBlobSha1": "d48b613bbccb066c891af5745731413cebc1c8ed"
+    },
+    {
+      "path": "public/assets/portrait-hossein.webp",
+      "bytes": 77044,
+      "gitBlobSha1": "5afa590edc28baa1d2b8f25850093b3777eba542"
+    },
+    {
+      "path": "public/assets/portrait-mohsen.webp",
+      "bytes": 55652,
+      "gitBlobSha1": "5c4ba95d2ce49a473f8df8cef2f27d6a71dc24a1"
+    },
+    {
+      "path": "public/assets/portrait-reza.webp",
+      "bytes": 47122,
+      "gitBlobSha1": "0ab9a96ba1229b97f2d91eecfe6e7436c8ee05f2"
+    },
+    {
+      "path": "public/assets/portrait-saeed.webp",
+      "bytes": 31772,
+      "gitBlobSha1": "2af013c25ee452cdb0c75838e04518a1b20cdc57"
+    },
+    {
+      "path": "public/assets/qeshm-villa-1200.webp",
+      "bytes": 160998,
+      "gitBlobSha1": "35c2d8dbbc5aba97930217d35d33c6270fbadba7"
+    },
+    {
+      "path": "public/assets/qeshm-villa-640.webp",
+      "bytes": 51648,
+      "gitBlobSha1": "92f623d8192db84e08ab040a77473cb66c305d6e"
+    },
+    {
+      "path": "public/assets/reza.webp",
+      "bytes": 4654,
+      "gitBlobSha1": "2149ec92e80838971f87196089491702bfebfb17"
+    },
+    {
+      "path": "public/assets/robot.webp",
+      "bytes": 8360,
+      "gitBlobSha1": "6d5357e8ed24ebcbd7ee27115673049ba8dc7fe7"
+    },
+    {
+      "path": "public/assets/saeed.webp",
+      "bytes": 4588,
+      "gitBlobSha1": "c64792ea8f2e263a128b0b56734bcda83e2d2c27"
+    },
+    {
+      "path": "public/assets/socket.webp",
+      "bytes": 3822,
+      "gitBlobSha1": "922d9861d9c2f15470be896367d6454fe4df76f9"
+    },
+    {
+      "path": "public/assets/steel.webp",
+      "bytes": 5988,
+      "gitBlobSha1": "f9b0b36377f2991093dd95f5c73eebe6097cf091"
+    },
+    {
+      "path": "public/assets/tile.webp",
+      "bytes": 2830,
+      "gitBlobSha1": "3b79716d4f3c98e773d68727ead62812708618a0"
+    },
+    {
+      "path": "public/assets/villa.webp",
+      "bytes": 37238,
+      "gitBlobSha1": "36f7f3ea6d5536a320f2cbf7d72a8acc9c41a43b"
+    },
+    {
+      "path": "public/assets/villa1.webp",
+      "bytes": 20992,
+      "gitBlobSha1": "07cc89e2eb480e2dc98d134083a2d3f5ec8dfcfb"
+    },
+    {
+      "path": "public/assets/villa2.webp",
+      "bytes": 16184,
+      "gitBlobSha1": "3f8d5919252b04d98be57577e2254a7b3cc6ac7a"
+    },
+    {
+      "path": "public/assets/villa3.webp",
+      "bytes": 18792,
+      "gitBlobSha1": "b5f928b206dfd6b98b58d644e0a767b252156781"
+    },
+    {
+      "path": "public/assets/work.webp",
+      "bytes": 9044,
+      "gitBlobSha1": "5ac972a15bd0addc775e37774cf5c056806efc14"
+    }
+  ]
+}
