@@ -1,7 +1,7 @@
 name: CIVIL isolated Supabase baseline
 on:
   pull_request:
-    branches: [dev/civil-foundation, dev/civil-combined-validation]
+    branches: [main, dev/civil-foundation, dev/civil-combined-validation]
     paths:
       - '.github/workflows/civil-isolated-supabase.yml'
       - 'civil-app/server/db/**'
@@ -29,7 +29,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   isolated:
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (github.event.pull_request.head.ref == 'dev/civil-combined-validation' || github.event.pull_request.head.ref == 'dev/civil-production-deepseek')
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (github.event.pull_request.head.ref == 'dev/civil-combined-validation' || github.event.pull_request.head.ref == 'dev/civil-production-deepseek' || github.event.pull_request.head.ref == 'dev/civil-release-candidate')
     strategy:
       fail-fast: false
       matrix:
