@@ -1,0 +1,114 @@
+name: CIVIL isolated Supabase baseline
+on:
+  pull_request:
+    branches: [main, dev/civil-foundation, dev/civil-combined-validation]
+    paths:
+      - '.github/workflows/civil-isolated-supabase.yml'
+      - 'civil-app/server/db/**'
+      - 'civil-app/server/core/**'
+      - 'civil-app/server/auth/**'
+      - 'civil-app/scripts/core/**'
+      - 'civil-app/server/invite-server.mjs'
+      - 'civil-app/tests/supabase-baseline.mjs'
+      - 'civil-app/tests/local-mail.mjs'
+      - 'civil-app/tests/local-mail.test.js'
+      - 'civil-app/src/lib/cloud/**'
+      - 'civil-app/src/lib/auth/**'
+      - 'civil-app/src/views/cloud-portal.js'
+      - 'civil-app/src/cloud-entry.js'
+      - 'civil-app/src/cloud.css'
+      - 'civil-app/src/main.js'
+      - 'civil-app/vite.config.mjs'
+      - 'civil-app/tests/cloud-browser.mjs'
+      - 'civil-app/package-lock.json'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: civil-supabase-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  isolated:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (github.event.pull_request.head.ref == 'dev/civil-combined-validation' || github.event.pull_request.head.ref == 'dev/civil-production-deepseek' || github.event.pull_request.head.ref == 'dev/civil-release-candidate')
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [baseline, hardening]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: civil-app/package-lock.json
+      - name: Install locked dependencies and check test syntax
+        working-directory: civil-app
+        run: |
+          npm ci
+          node --check tests/supabase-baseline.mjs
+          node --check server/db/tests/supabase-hardening.mjs
+      - name: Prepare pinned Chromium for actual operational portal acceptance
+        if: matrix.suite == 'baseline'
+        working-directory: civil-app
+        run: |
+          # Install the pinned browser driver in an isolated prefix. Never let
+          # a second npm install re-resolve or remove locked app dependencies.
+          driver="$(mktemp -d)"
+          npm install --prefix "$driver" --no-save --package-lock=false --no-audit --no-fund playwright@1.58.2
+          test ! -e node_modules/playwright
+          ln -s "$driver/node_modules/playwright" node_modules/playwright
+          node --input-type=module -e "import {rollup} from 'rollup'; import {version} from 'node:process'; if(typeof rollup!=='function') throw Error('Locked Rollup unavailable'); console.log('READY locked Rollup '+version);"
+          node node_modules/playwright/cli.js install --with-deps chromium
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 3.2.0
+      - name: Initialize fresh unlinked CIVIL-only Supabase
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          dir="$(mktemp -d "$RUNNER_TEMP/civil-local-XXXXXX")"
+          echo "CIVIL_LOCAL_DIR=$dir" >> "$GITHUB_ENV"
+          echo "CIVIL_LOCAL_STATUS=$dir/status.json" >> "$GITHUB_ENV"
+          cd "$dir"
+          supabase --version
+          supabase init --help >/dev/null
+          supabase init
+          python3 "$GITHUB_WORKSPACE/civil-app/server/auth/configure-local-mail.py" "$dir"
+          test ! -d supabase/migrations || test -z "$(find supabase/migrations -name '*.sql' -print -quit)"
+          supabase start --help >/dev/null
+          supabase status --help >/dev/null
+          if ! supabase start > "$dir/start.log" 2>&1; then
+            echo 'FAIL: isolated Supabase startup (private log not published)'
+            exit 1
+          fi
+          supabase status -o json > "$dir/status.json"
+          chmod 600 "$dir/status.json"
+          python3 "$GITHUB_WORKSPACE/civil-app/server/auth/verify-local-mail.py" "$dir"
+          echo 'PASS: fresh local Supabase started; no linked project'
+      - name: Exercise actual CIVIL Auth, JWT, PostgREST, Storage and Realtime
+        working-directory: civil-app
+        env:
+          CIVIL_LOCAL_ONLY: '1'
+          CIVIL_SUITE: ${{ matrix.suite }}
+        run: |
+          command -v psql >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends postgresql-client; }
+          case "$CIVIL_SUITE" in
+            baseline) node tests/supabase-baseline.mjs ;;
+            hardening) node server/db/tests/supabase-hardening.mjs ;;
+            *) exit 1 ;;
+          esac
+      - name: Destroy disposable stack and temporary credentials
+        if: always()
+        shell: bash
+        run: |
+          set -eu
+          if [[ -n "${CIVIL_LOCAL_DIR:-}" && "$CIVIL_LOCAL_DIR" == "$RUNNER_TEMP"/civil-local-* && -d "$CIVIL_LOCAL_DIR" ]]; then
+            (cd "$CIVIL_LOCAL_DIR" && supabase stop --help >/dev/null && supabase stop --no-backup > cleanup.log 2>&1)
+            rm -rf "$CIVIL_LOCAL_DIR"
+          fi
+          echo 'PASS: no production connections, real email or deployment'

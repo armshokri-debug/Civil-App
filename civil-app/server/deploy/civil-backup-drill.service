@@ -1,0 +1,18 @@
+# Weekly encrypted backup plus the isolated restore drill that binds the
+# verification record to the bundle digests. Retention never deletes valid
+# recovery points while the drill has not passed for a newer point.
+[Unit]
+Description=CIVIL backup with isolated restore drill
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=civil
+Group=civil
+EnvironmentFile=/etc/civil/backup.env
+Environment=CIVIL_BACKUP_DRILL=1
+WorkingDirectory=/opt/civil/civil-app
+ExecStart=/usr/bin/node scripts/core/backup-job.cjs
+NoNewPrivileges=true
+PrivateTmp=true

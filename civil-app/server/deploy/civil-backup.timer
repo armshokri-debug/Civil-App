@@ -1,0 +1,12 @@
+[Unit]
+Description=CIVIL nightly encrypted backup schedule
+
+[Timer]
+OnCalendar=*-*-* 02:15:00
+RandomizedDelaySec=300
+AccuracySec=1m
+Persistent=true
+Unit=civil-backup.service
+
+[Install]
+WantedBy=timers.target

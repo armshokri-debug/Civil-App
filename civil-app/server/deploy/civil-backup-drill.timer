@@ -1,0 +1,12 @@
+[Unit]
+Description=CIVIL weekly backup and restore drill schedule
+
+[Timer]
+OnCalendar=Sun *-*-* 03:15:00
+RandomizedDelaySec=600
+AccuracySec=1m
+Persistent=true
+Unit=civil-backup-drill.service
+
+[Install]
+WantedBy=timers.target
