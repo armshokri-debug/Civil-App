@@ -34,7 +34,8 @@ function createSupervisor({
   }
   if(backoffBaseMs>maxBackoffMs)throw Error('Invalid supervisor backoff');
   if(healthUrl!==undefined&&typeof healthUrl!=='string')throw Error('Invalid supervisor health URL');
-  const checkHealth=healthFn||(healthUrl?url=>fetch(url,{signal:AbortSignal.timeout(healthTimeoutMs)}).then(r=>r.ok):null);
+  if(healthUrl!==undefined){const u=new URL(healthUrl);if(!['http:','https:'].includes(u.protocol)||!['127.0.0.1','localhost'].includes(u.hostname)||u.username||u.password||u.search||u.hash)throw Error('Supervisor health URL must be loopback');}
+  const checkHealth=healthFn||(healthUrl?url=>fetch(url,{redirect:'error',signal:AbortSignal.timeout(healthTimeoutMs)}).then(r=>r.ok):null);
 
   let child=null,stopped=false,latched=null,state='stopped',restarts=0,windowStart=now(),unhealthy=0,restartTimer=null,healthTimer=null,killTimer=null,graceProc=null;
   const events=[];
@@ -100,16 +101,22 @@ function createSupervisor({
     if(stopped||latched||!checkHealth)return;
     healthTimer=schedule(async()=>{
       healthTimer=null;
+      const probeChild=child;
       try{
-        if(await checkHealth(healthUrl))unhealthy=0;
+        if(!probeChild)return;
+        const healthy=await checkHealth(healthUrl);
+        if(stopped||latched||child!==probeChild)return;
+        if(healthy)unhealthy=0;
         else throw Error('unhealthy');
       }catch{
+        if(stopped||latched||!probeChild||child!==probeChild)return;
         unhealthy++;
         emit('unhealthy',{consecutive:unhealthy});
-        if(unhealthy>=unhealthyRestarts&&child){
+        if(unhealthy>=unhealthyRestarts&&child&&!graceProc){
           emit('health-restart',{consecutive:unhealthy});
-          child.kill('SIGTERM');
-          armForceKill(child);
+          const proc=child;
+          armForceKill(proc);
+          try{proc.kill('SIGTERM');}catch{/* child may have exited */}
         }
       }finally{
         if(!stopped&&!latched)healthLoop();

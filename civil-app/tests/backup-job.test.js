@@ -195,3 +195,11 @@ test('recovery point names use compact UTC timestamps',()=>{
   assert.equal(utcStamp(Date.UTC(2026,11,9,10,30,0)),'20261209T103000Z');
   assert.equal(utcStamp(Date.UTC(2027,0,2,3,4,5)),'20270102T030405Z');
 });
+test('overlapping backup and retention cycles are refused without touching the first recovery point',async t=>{
+ const {parent,storage}=await sandbox(t);
+ let release,entered;
+ const gate=new Promise(r=>{release=r;});const ready=new Promise(r=>{entered=r;});
+ const first=runBackupCycle(options({backupsParent:parent,storageSourceDir:storage,databaseDump:{toFile:async file=>{entered();await gate;await fs.writeFile(file,'fixture');}}}));
+ try{await ready;await assert.rejects(runBackupCycle(options({backupsParent:parent,storageSourceDir:storage,backupId:'second'})),/already active/);}finally{release();await first;}
+ await assert.rejects(fs.stat(path.join(parent,'.civil-backup.lock')),{code:'ENOENT'});
+});

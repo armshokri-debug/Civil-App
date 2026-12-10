@@ -57,4 +57,24 @@ function assertNoForbiddenMarkers(env={},markers=[]){
   return {checked};
 }
 
-module.exports={assertProjectRef,assertDedicatedTarget,assertNoForbiddenMarkers,parseMarkerList};
+// Hosted operator commands accept only the direct database endpoint of the
+// explicitly selected CIVIL project. Pooler and custom hosts require a
+// separate reviewed adapter; never guess a target from ambient libpq defaults.
+function assertDedicatedDatabase({projectRef,host,port,username,database,localOnly=false}={}){
+  const ref=assertProjectRef(projectRef);
+  if(typeof host!=='string'||!Number.isInteger(port)||port<1||port>65535||
+     !/^[A-Za-z0-9_]{1,63}$/.test(username||'')||!/^[A-Za-z0-9_]{1,63}$/.test(database||''))throw Error('Explicit CIVIL database connection required');
+  if(localOnly===true){
+    if(!['localhost','127.0.0.1'].includes(host))throw Error('CIVIL local database must be loopback');
+  }else if(host!=='db.'+ref+'.supabase.co'||port!==5432)throw Error('CIVIL database must match the approved direct project endpoint');
+  return {host,port,username,database,localOnly};
+}
+function postgresEnvironment(env=process.env,{localOnly=false,restore=false}={}){
+  const clean=Object.fromEntries(Object.entries(env).filter(([key])=>!key.startsWith('PG')));
+  // Explicit connection only. Do not inherit PGHOSTADDR, PGSERVICE or PGOPTIONS.
+  const password=restore?env.CIVIL_DRILL_DB_PASSWORD:env.PGPASSWORD;
+  return {...clean,...(password?{PGPASSWORD:password}:{}),PGPASSFILE:'/dev/null',
+    ...(!restore&&!localOnly&&env.PGSSLROOTCERT?{PGSSLROOTCERT:env.PGSSLROOTCERT}:{}),
+    PGSSLMODE:localOnly?'disable':'verify-full',PGCONNECT_TIMEOUT:'10'};
+}
+module.exports={assertProjectRef,assertDedicatedTarget,assertNoForbiddenMarkers,parseMarkerList,assertDedicatedDatabase,postgresEnvironment};

@@ -138,6 +138,7 @@ test('supervisor configuration is validated and failing probes emit unhealthy ev
   assert.throws(()=>createSupervisor({command:'x',maxRestartsPerWindow:0}),Error);
   assert.throws(()=>createSupervisor({command:'x',backoffBaseMs:10,maxBackoffMs:5}),Error);
   assert.throws(()=>createSupervisor({command:'x',terminateGraceMs:0}),Error);
+  assert.throws(()=>createSupervisor({command:'x',healthUrl:'https://external.example.com/health'}),/loopback/);
   const supervisor=createSupervisor({
     command:'civil-test-service',
     spawnFn:()=>{

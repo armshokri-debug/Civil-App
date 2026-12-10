@@ -14,7 +14,7 @@ const {createBundle,recoverBundle}=require('./backup-bundle.cjs');
 const {packStorage,unpackStorage}=require('./backup-storage.cjs');
 const {applyRetention,computeBundleDigest,markRecoveryFailure}=require('./backup-rotate.cjs');
 const drill=require('./restore-drill.cjs');
-const {assertDedicatedTarget,assertNoForbiddenMarkers}=require('./target-identity.cjs');
+const {assertDedicatedTarget,assertNoForbiddenMarkers,assertDedicatedDatabase,postgresEnvironment}=require('./target-identity.cjs');
 const {createStorageClient,exportBucketToDirectory}=require('./storage-export.cjs');
 
 const ID=/^[A-Za-z0-9_-]{1,40}$/;
@@ -33,14 +33,14 @@ function validateDatabaseTarget({database,host,port,username}={}){
 
 // Connection passwords are supplied through the operator's environment
 // (PGPASSWORD or a .pgpass file), never through argv, the bundle or logs.
-function runDatabaseDump({output,database,host,port,username},exec=execFileSync){
+function runDatabaseDump({output,database,host,port,username,localOnly=false},exec=execFileSync){
   validateDatabaseTarget({database,host,port,username});
   const argv=['--format=custom','--file',output];
   if(username!==undefined)argv.push('--username',username);
   if(host!==undefined)argv.push('--host',host);
   if(port!==undefined)argv.push('--port',String(port));
   argv.push(database);
-  exec('pg_dump',argv,{stdio:['ignore','ignore','pipe']});
+  exec('pg_dump',argv,{stdio:['ignore','ignore','pipe'],env:postgresEnvironment(process.env,{localOnly}),timeout:3600000});
   return output;
 }
 
@@ -70,9 +70,8 @@ async function operatorDrill({dumpFile,packedFile,database,host,port,username,re
   const conn=config=>['--username',config.username,'--host',config.host,'--port',String(config.port)];
   // Never allow libpq service/host-address variables to silently redirect
   // either connection. Keep source and restore passwords separate.
-  const baseEnv=Object.fromEntries(Object.entries(process.env).filter(([key])=>!key.startsWith('PG')));
-  const sourceEnv={...baseEnv,...(process.env.PGPASSWORD?{PGPASSWORD:process.env.PGPASSWORD}:{}),...(process.env.PGSSLROOTCERT?{PGSSLROOTCERT:process.env.PGSSLROOTCERT}:{}),PGSSLMODE:process.env.PGSSLMODE||'prefer',PGCONNECT_TIMEOUT:'10'};
-  const restoreEnv={...baseEnv,...(process.env.CIVIL_DRILL_DB_PASSWORD?{PGPASSWORD:process.env.CIVIL_DRILL_DB_PASSWORD}:{}),PGSSLMODE:'disable',PGCONNECT_TIMEOUT:'10'};
+  const sourceEnv=postgresEnvironment(process.env,{localOnly:['localhost','127.0.0.1'].includes(source.host)});
+  const restoreEnv=postgresEnvironment(process.env,{localOnly:true,restore:true});
   const sql=(config,env,db,query)=>exec('psql',['-X','-qAt','-v','ON_ERROR_STOP=1',...conn(config),'--dbname',db,'--command',query],{encoding:'utf8',env}).trim();
   const idQuery='select system_identifier::text from pg_control_system()';
   const sourceId=sql(source,sourceEnv,database,idQuery);
@@ -113,6 +112,10 @@ async function runBackupCycle({
   const parent=path.resolve(backupsParent);
   const name='civil-backup-'+utcStamp(now)+'-'+backupId;
   const destination=path.join(parent,name);
+  // Serialize backup publication and retention on one approved recovery directory.
+  const lock=path.join(parent,'.civil-backup.lock');
+  try{await fs.mkdir(lock,{mode:0o700});}catch(error){if(error.code==='EEXIST')throw Error('CIVIL backup cycle already active or interrupted; operator review required');throw error;}
+  try{
   const work=await fs.mkdtemp(path.join(parent,'.civil-job-'));
   let verifiedRecord=null;
   try{
@@ -143,7 +146,7 @@ async function runBackupCycle({
         if(!result||result.verdict!=='pass')throw Error('Restore drill did not pass');
         verifiedRecord={
           format:VERIFIED_FORMAT,backupId,verdict:'pass',
-          verifiedAt:new Date(now).toISOString(),
+          verifiedAt:new Date().toISOString(),
           bundleDigest:await computeBundleDigest(destination),
           objects:Number.isSafeInteger(result.objects)?result.objects:undefined,
         };
@@ -157,6 +160,7 @@ async function runBackupCycle({
   }finally{await fs.rm(work,{recursive:true,force:true});}
   const retention=await applyRetention(parent,{maxKeep});
   return {bundle:name,record:verifiedRecord,retention};
+  }finally{await fs.rmdir(lock);}
 }
 
 // Operator entry point. Configuration comes from the environment only; no
@@ -176,7 +180,10 @@ if(require.main===module){
   try{
     assertNoForbiddenMarkers(e,e.CIVIL_FORBIDDEN_TARGET_MARKERS);
     for(const key of required)if(!e[key])throw Error('Missing '+key);
+    const localOnly=e.CIVIL_LOCAL_ONLY==='1';
+    const dbTarget=assertDedicatedDatabase({projectRef:e.CIVIL_TARGET_PROJECT_REF,host:e.CIVIL_BACKUP_DB_HOST,port:Number(e.CIVIL_BACKUP_DB_PORT),username:e.CIVIL_BACKUP_DB_USER,database:e.CIVIL_BACKUP_DB,localOnly});
     const supabaseMode=e.CIVIL_BACKUP_STORAGE_MODE==='supabase';
+    if(!localOnly&&!supabaseMode)throw Error('Hosted recovery requires the direct CIVIL Storage export');
     if(!supabaseMode&&!e.CIVIL_BACKUP_STORAGE_DIR)throw Error('Missing CIVIL_BACKUP_STORAGE_DIR');
     let storageExport;
     if(supabaseMode){
@@ -191,7 +198,7 @@ if(require.main===module){
       passphrase:e.CIVIL_BACKUP_PASSPHRASE,
       backupsParent:e.CIVIL_BACKUP_PARENT,
       ...(supabaseMode?{storageExport}:{storageSourceDir:e.CIVIL_BACKUP_STORAGE_DIR}),
-      databaseDump:{database:e.CIVIL_BACKUP_DB,host:e.CIVIL_BACKUP_DB_HOST,port:e.CIVIL_BACKUP_DB_PORT?Number(e.CIVIL_BACKUP_DB_PORT):undefined,username:e.CIVIL_BACKUP_DB_USER},
+      databaseDump:dbTarget,
       maxKeep:e.CIVIL_BACKUP_MAX_KEEP?Number(e.CIVIL_BACKUP_MAX_KEEP):7,
       ...(e.CIVIL_BACKUP_DRILL==='1'?{drill:({recoveredDir})=>operatorDrill({dumpFile:path.join(recoveredDir,'database'),packedFile:path.join(recoveredDir,'storage'),database:e.CIVIL_BACKUP_DB,host:e.CIVIL_BACKUP_DB_HOST,port:e.CIVIL_BACKUP_DB_PORT?Number(e.CIVIL_BACKUP_DB_PORT):undefined,username:e.CIVIL_BACKUP_DB_USER,restoreTarget})}:{})
     }).then(summary=>{

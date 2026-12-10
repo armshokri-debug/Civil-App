@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 const require=createRequire(import.meta.url);
-const {assertProjectRef,assertDedicatedTarget,assertNoForbiddenMarkers}=require('../scripts/core/target-identity.cjs');
+const {assertProjectRef,assertDedicatedTarget,assertNoForbiddenMarkers,assertDedicatedDatabase,postgresEnvironment}=require('../scripts/core/target-identity.cjs');
 const {createAlertAdapter}=require('../scripts/core/alerts.cjs');
 const {buildFirstAdminArgv}=require('../scripts/core/first-admin.cjs');
 
@@ -73,11 +73,12 @@ test('alert delivery is redacted, HTTPS-only and never retries',async()=>{
 
 test('the first-administrator wrapper builds a safe psql invocation and refuses anything else',()=>{
   const calls=[];
+  let invocation;
   const argv=buildFirstAdminArgv({
     database:'civil_prod',host:'localhost',port:5432,username:'dba',
     file:'/opt/civil/server/db/bootstrap/first-admin.sql',
     email:'owner@example.com',
-  },(command,args)=>calls.push([command,args]));
+  },(command,args,opts)=>{calls.push([command,args]);invocation=opts;});
   assert.equal(argv.database,'civil_prod');
   assert.equal(argv.email,'owner@example.com');
   assert.equal(calls[0][0],'psql');
@@ -85,10 +86,25 @@ test('the first-administrator wrapper builds a safe psql invocation and refuses 
   // The email travels as a quoted psql variable, never inside SQL text.
   assert.deepEqual(args.slice(0,8),['-X','-q','-v','ON_ERROR_STOP=1','-v','admin_email=owner@example.com','--username','dba']);
   assert.ok(args.includes('--file'));
+  assert.ok(args.includes('--single-transaction'));
+  assert.deepEqual(args.slice(-2),['--file','-']);
+  assert.equal(invocation.input,"select civil_private.civil_first_admin_bootstrap(:'admin_email');\n");
   assert.ok(!calls[0][1].join(' ').includes('owner@example.com\';'));
   // Refusals: bad email, unsafe SQL path, bad database name.
   assert.throws(()=>buildFirstAdminArgv({database:'civil_prod',file:'/x.sql',email:'not-an-email'},()=>{}),/email/);
   assert.throws(()=>buildFirstAdminArgv({database:'civil_prod',file:'a; rm b',email:'owner@example.com'},()=>{}),/path/);
   assert.throws(()=>buildFirstAdminArgv({database:'civil prod',file:'/x.sql',email:'owner@example.com'},()=>{}),/database/);
   assert.throws(()=>buildFirstAdminArgv({database:'civil_prod',file:'/x.sql',email:'a@b.io',port:99999},()=>{}),/port/);
+});
+
+test('operator database connections are explicit, project-bound and cannot be redirected by libpq environment',()=>{
+ const target={projectRef:REF,host:'db.'+REF+'.supabase.co',port:5432,username:'postgres',database:'postgres'};
+ assert.equal(assertDedicatedDatabase(target).host,target.host);
+ assert.throws(()=>assertDedicatedDatabase({...target,host:'db.bbbbbbbbbbbbbbbbbbbb.supabase.co'}),/approved direct/);
+ assert.throws(()=>assertDedicatedDatabase({...target,host:undefined}),/Explicit/);
+ assert.throws(()=>assertDedicatedDatabase({...target,localOnly:true}),/loopback/);
+ const env=postgresEnvironment({PGHOSTADDR:'10.0.0.1',PGSERVICE:'wrong',PGOPTIONS:'wrong',PGPASSWORD:'fixture',PGSSLMODE:'disable'});
+ assert.equal(env.PGSSLMODE,'verify-full');assert.equal(env.PGPASSWORD,'fixture');
+ for(const k of ['PGHOSTADDR','PGSERVICE','PGOPTIONS'])assert.equal(env[k],undefined);
+ assert.equal(postgresEnvironment({PGPASSWORD:'source',CIVIL_DRILL_DB_PASSWORD:'restore'},{localOnly:true,restore:true}).PGPASSWORD,'restore');
 });
