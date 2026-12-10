@@ -1,6 +1,6 @@
 # CIVIL backend hardening package — contracts, migration and integration
 
-Branch: `dev/civil-backend-deepseek`. Scope: `civil-app/server/db/**` and `civil-app/server/backend/**` only. No frontend, workflow, dependency, email-transport, backup or Pure Function change. SQL is validated against the disposable PostgreSQL 17 fixture; the local-Supabase complement is provided but its workflow step is owned by the supervising architect.
+Originally delivered on `dev/civil-backend-deepseek`, this package owns `server/db/**` and `server/backend/**`; it does not change the demo UI, dependencies, email transport, backup implementation or Pure Function. The combined candidate adds an isolated local-Supabase matrix alongside the disposable PostgreSQL 17 fixture. Passing these suites is not hosted or production acceptance.
 
 ## 1. Capabilities delivered
 
@@ -62,16 +62,17 @@ Adapters keep their existing signatures; the closure binds the verified server a
 
 ## 6. Migration and rollback
 
-Apply `db/proposals/foundation.sql` to a fresh CIVIL-only project, disable Auth auto-confirm, regenerate a CLI migration, run advisors. Existing `auth.users` rows are **not** backfilled by the trigger. `db/proposals/rollback.sql` reverses both parts; its auth/storage/publication teardown is guarded by the fixture marker and never runs on a real project.
+Apply `db/migrations/20261209103217_civil_foundation.sql` only to an owner-approved, fresh CIVIL-only target after the read-only preflight. Disable Auth auto-confirm and review database advisors. The migration deliberately does not backfill existing `auth.users` rows or provision the first administrator. `db/proposals/rollback.sql` is destructive to CIVIL case history and must not be used as a hosted rollback; see `db/migrations/README.md`.
 
 ## 7. Test evidence
 
-- `db/tests/acceptance.sql` (disposable PostgreSQL 17; runs in the existing `database` CI job): grants, RLS, lifecycle, verified-email activation, invitation security, messaging rules, storage policy expressions, and authenticated-role concurrency. Exact run link and result are reported on PR #3.
-- `db/tests/rollback-check.sql`: rollback assertions; requires the documented extra CI step.
-- `db/tests/supabase-hardening.mjs`: real local Supabase Auth/JWT/PostgREST/Storage and rollback; requires the documented isolated-job step. **Not executed in this environment.**
+- `db/tests/acceptance.sql`: disposable PostgreSQL 17 authorization, lifecycle, invitation, messaging, policy-expression and authenticated-concurrency acceptance.
+- `db/tests/rollback-check.sql`: disposable fixture rollback assertions.
+- `db/tests/supabase-hardening.mjs` and `tests/supabase-baseline.mjs`: local-only Auth/JWT/PostgREST/Storage/Realtime acceptance. Both now apply the versioned migration on a fresh local stack.
+- Parent candidate `a2bdf2bd3455fa577a197b5b5dadd636dee64f19` passed its isolated matrices and database/build checks in CI run 48248595395; deployment was skipped. That run predates the migration refactor in this branch, which needs its own CI evidence.
 
 ## 8. Security findings and remaining blockers
 
-Verified in the disposable suite: no browser role can execute delivery functions or assume `civil_delivery`; tokens never leave the private schema except through the server boundary; activation requires verified email plus a bound, unexpired, single-use token; cancelled/expired tokens cannot elevate; invitation payloads are bound to their operation id; message senders cannot be forged, timestamps are server-set and closed cases reject writes; admin races cannot leave zero active administrators; storage paths cannot traverse.
+The exact isolated suites demonstrate server-owned identity, verified-email activation, private invitation tokens, explicit grants/RLS, append-only messages, protected Storage paths, authenticated concurrency and local rollback behavior. These findings are bounded to the tested disposable/local stacks.
 
-Open blockers (not claimed as resolved): rate limiting must come from the API/edge layer; real PostgREST/Storage/Realtime/Auth behaviour and rollback execution are pending the two CI steps above; bucket MIME/size enforcement must be verified on a real project; `service_role` operation must be restricted to a server process; existing-user profile backfill is required before production onboarding.
+Hosted blockers: no approved dedicated target or region; no tested first-admin bootstrap; no hosted migration/advisor review; no real recipient-mailbox acceptance or verified sender; reverse-proxy per-IP limits and monitoring not tested; no actual Storage object export/restore, production backup key custody, schedule, retention or owner-approved RPO/RTO. Do not describe local acceptance as production evidence. See `server/PRODUCTION-READINESS.md` and `server/OPERATIONS-ACCEPTANCE.md`.

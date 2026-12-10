@@ -1,7 +1,7 @@
 // CIVIL hardening acceptance against a disposable local Supabase stack.
 // No real account, email, linked project, production key or deployment.
-// Runs only with CIVIL_LOCAL_ONLY=1 inside CI; the supervising architect owns
-// the workflow step that invokes it (see server/db/README.md).
+// Runs only with CIVIL_LOCAL_ONLY=1 inside the pinned isolated CI matrix.
+// It applies the versioned baseline; see server/db/README.md.
 //
 // What only this stack can prove: real Auth JWT, PostgREST, service-role
 // inheritance of the civil_delivery boundary, Storage policies and rollback
@@ -9,6 +9,11 @@
 // disposable PostgreSQL acceptance in tests/acceptance.sql.
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import storageExport from '../../../scripts/core/storage-export.cjs';
+import storagePack from '../../../scripts/core/backup-storage.cjs';
 import {execFileSync} from 'node:child_process';
 import {randomUUID,randomBytes} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
@@ -58,16 +63,16 @@ async function main(){
  const access=async c=>(await check(c.rpc('civil_access')))[0];
  const freshGuard=fileURLToPath(new URL('../preflight/fresh-target.sql',import.meta.url));
  const checkFreshTarget=()=>execFileSync('psql',[db.href,'-X','-qAt','-v','ON_ERROR_STOP=1','-f',freshGuard],{encoding:'utf8',stdio:['ignore','pipe','pipe'],timeout:30000});
- const proposal=fileURLToPath(new URL('../proposals/foundation.sql',import.meta.url));
- const applyProposal=()=>{
-  execFileSync('psql',[db.href,'-X','-q','-v','ON_ERROR_STOP=1','-v','VERBOSITY=verbose','-f',proposal],{stdio:['ignore','pipe','pipe'],timeout:60000});
+ const migration=fileURLToPath(new URL('../migrations/20261209103217_civil_foundation.sql',import.meta.url));
+ const applyMigration=()=>{
+  execFileSync('psql',[db.href,'-X','-q','-v','ON_ERROR_STOP=1','-v','VERBOSITY=verbose','-f',migration],{stdio:['ignore','pipe','pipe'],timeout:60000});
   sql("notify pgrst, 'reload schema'");
  };
- phase='install-reviewed-proposal';
+ phase='install-versioned-migration';
  assert.equal(sql("select (to_regclass('public.civil_profiles') is null and to_regclass('auth.users') is not null and to_regclass('storage.objects') is not null)::text"),'true');
  assert.match(checkFreshTarget(),/PASS CIVIL fresh database guard/);
  console.log('PASS CIVIL read-only fresh target preflight');
- applyProposal();
+ applyMigration();
  assert.throws(checkFreshTarget,e=>e.status!==0&&String(e.stderr).includes('CIVIL_PREFLIGHT_ALREADY_PROVISIONED'));
  console.log('PASS CIVIL fresh target preflight rejects provisioned schema');
  phase='authenticated-user-bootstrap';
@@ -153,6 +158,44 @@ async function main(){
  await denied(owner.c.storage.from('civil-media').upload('avatar/'+owner.id+'/large.png',Buffer.alloc(5242881),{contentType:'image/png',upsert:false}));
  console.log('PASS CIVIL private Storage avatar ownership, traversal, MIME and size denial');
 
+ phase='actual-storage-backup-roundtrip';
+ // The source is the real CIVIL fixture bucket. Restore only into a newly
+ // created private throwaway bucket in this disposable local stack.
+ const originalPath='avatar/'+owner.id+'/me.png';
+ const copyBucket='civil-recovery-'+randomUUID();
+ const work=await fs.mkdtemp(path.join(os.tmpdir(),'civil-storage-ci-'));
+ let copyCreated=false;
+ try{
+  const source=storageExport.createStorageClient({url:url.origin,key:secret,fetch:localFetch,listLimit:1});
+  const original=await source.listObjects();
+  assert.deepEqual(original.map(o=>o.name),[originalPath]);
+  assert.equal(original[0].size,image.length);
+  const staging=path.join(work,'stage');
+  await fs.mkdir(staging,{mode:0o700});
+  const exported=await storageExport.exportBucketToDirectory(source,{stagingDir:staging});
+  assert.equal(exported.objects,1);
+  assert.deepEqual(await fs.readFile(path.join(staging,originalPath)),image);
+  const packed=path.join(work,'storage.packed');
+  await storagePack.packStorage(staging,packed);
+  await check(admin.storage.createBucket(copyBucket,{public:false}));
+  copyCreated=true;
+  const target=storageExport.createStorageClient({url:url.origin,key:secret,fetch:localFetch,bucket:copyBucket,listLimit:1});
+  assert.equal((await storageExport.restoreBucketFromPack(target,{packPath:packed})).objects,1);
+  assert.deepEqual(await target.download(originalPath),image);
+  assert.equal((await target.listObjects())[0].contentType,'image/png');
+  await assert.rejects(storageExport.restoreBucketFromPack(target,{packPath:packed}),/must be empty/);
+  assert.deepEqual(await source.download(originalPath),image);
+  assert.deepEqual(await source.listObjects(),original);
+  await denied(other.c.storage.from('civil-media').download(originalPath));
+  await denied(guest.storage.from(copyBucket).download(originalPath));
+  console.log('PASS CIVIL real local Storage nested pagination, export/pack, private disposable bucket restoration, byte parity, no overwrite, source unchanged');
+ }finally{
+  try{if(copyCreated){
+   await check(admin.storage.from(copyBucket).remove([originalPath]));
+   await check(admin.storage.deleteBucket(copyBucket));
+  }}finally{await fs.rm(work,{recursive:true,force:true});}
+ }
+
  phase='rollback-safety';
  await check(admin.storage.from('civil-media').remove(['avatar/'+owner.id+'/me.png']));
  assert.equal(sql("select count(*) from storage.objects where bucket_id='civil-media'"),'0');
@@ -161,9 +204,9 @@ async function main(){
  execFileSync('psql',[db.href,'-X','-q','-v','ON_ERROR_STOP=1','-v','VERBOSITY=verbose','-f',fileURLToPath(new URL('../proposals/rollback.sql',import.meta.url))],{stdio:['ignore','pipe','pipe'],timeout:60000});
  assert.equal(sql("select (to_regclass('public.civil_profiles') is null and to_regclass('auth.users') is not null and to_regclass('storage.objects') is not null)::text"),'true');
  assert.equal(sql("select ((select count(*) from auth.users)>0)::text"),'true');
- applyProposal();
+ applyMigration();
  assert.equal(sql("select (to_regclass('public.civil_profiles') is not null)::text"),'true');
- // Re-applying the proposal does not backfill profiles for existing Auth users.
+ // Re-applying the migration does not backfill profiles for existing Auth users.
  assert.equal(sql("select ((select count(*) from public.civil_profiles where id='"+adminUser.id+"'::uuid)=0)::text"),'true');
  await sleep(500);
  console.log('PASS CIVIL rollback preserves Auth and re-applies the reviewed schema');

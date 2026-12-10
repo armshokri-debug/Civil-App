@@ -8,51 +8,30 @@ const path=require('node:path');
 const crypto=require('node:crypto');
 const assert=require('node:assert/strict');
 const {createBundle,recoverBundle}=require('./backup-bundle.cjs');
+const {packStorage}=require('./backup-storage.cjs');
+const drill=require('./restore-drill.cjs');
+const {scanPoints,computeBundleDigest,VERIFIED_FORMAT}=require('./backup-rotate.cjs');
+const {evaluateFacts}=require('./monitor.cjs');
 const container=process.env.DB_CONTAINER;
 if(process.env.GITHUB_ACTIONS!=='true'||!container||!/^[a-f0-9]{64}$/.test(container))throw Error('Disposable GitHub service container required');
 const run=(args,options={})=>execFileSync('docker',['exec','-i',container,...args],{maxBuffer:32*1024*1024,...options});
 const query=(db,sql)=>run(['psql','-X','-qAt','-v','ON_ERROR_STOP=1','-U','postgres','-d',db,'-c',sql],{encoding:'utf8'}).trim();
 const source='civil_fixture',target='civil_restore_fixture';
-// Include every application-owned relation, not a hard-coded list that can
-// silently omit newly integrated message/invitation tables. Fixture only.
-const tables=db=>JSON.parse(query(db,`select coalesce(jsonb_agg(jsonb_build_array(n.nspname,c.relname,format('%I.%I',n.nspname,c.relname)) order by n.nspname,c.relname),'[]')::text
- from pg_class c join pg_namespace n on n.oid=c.relnamespace
- where c.relkind in ('r','p') and (n.nspname in ('auth','civil_private','storage') or (n.nspname='public' and (left(c.relname,6)='civil_' or c.relname='fixture_marker')))`));
-const fingerprint=db=>Object.fromEntries(tables(db).map(([namespace,name,qualified])=>{
- // Identifiers are quoted by PostgreSQL's format(), not concatenated from
- // user input. Do not print row data or SQL dump content into CI logs.
- const rows=query(db,`select coalesce(jsonb_agg(v order by v::text collate "C"),'[]')::text from (select to_jsonb(t) v from ${qualified} t) q`);
- return [namespace+'.'+name,crypto.createHash('sha256').update(rows).digest('hex')];
-}));
-const schema=db=>JSON.parse(query(db,`with rel as (
- select c.oid,n.nspname,c.relname,c.relkind,c.relrowsecurity,c.relforcerowsecurity,c.relacl,c.relowner
- from pg_class c join pg_namespace n on n.oid=c.relnamespace
- where c.relkind in ('r','p') and (n.nspname in ('auth','civil_private','storage') or (n.nspname='public' and (left(c.relname,6)='civil_' or c.relname='fixture_marker')))
-)
-select jsonb_build_object(
- 'tables',(select jsonb_agg(jsonb_build_array(nspname,relname,relkind,relrowsecurity,relforcerowsecurity,relowner,(select coalesce(jsonb_agg(jsonb_build_array(a.grantor,a.grantee,a.privilege_type,a.is_grantable) order by a.grantor,a.grantee,a.privilege_type,a.is_grantable),'[]') from aclexplode(nullif(coalesce(relacl,acldefault('r',relowner)),'{}'::aclitem[])) a)) order by nspname,relname) from rel),
- 'columns',(select jsonb_agg(jsonb_build_array(r.nspname,r.relname,a.attnum,a.attname,format_type(a.atttypid,a.atttypmod),a.attnotnull,a.attidentity,a.attgenerated,pg_get_expr(d.adbin,d.adrelid),(select coalesce(jsonb_agg(jsonb_build_array(g.grantor,g.grantee,g.privilege_type,g.is_grantable) order by g.grantor,g.grantee,g.privilege_type,g.is_grantable),'[]') from aclexplode(nullif(a.attacl,'{}'::aclitem[])) g)) order by r.nspname,r.relname,a.attnum) from rel r join pg_attribute a on a.attrelid=r.oid and a.attnum>0 and not a.attisdropped left join pg_attrdef d on d.adrelid=a.attrelid and d.adnum=a.attnum),
- 'constraints',(select jsonb_agg(jsonb_build_array(r.nspname,r.relname,c.conname,c.convalidated,pg_get_constraintdef(c.oid)) order by r.nspname,r.relname,c.conname) from rel r join pg_constraint c on c.conrelid=r.oid),
- 'indexes',(select jsonb_agg(jsonb_build_array(r.nspname,r.relname,i.relname,pg_get_indexdef(i.oid)) order by r.nspname,r.relname,i.relname) from rel r join pg_index x on x.indrelid=r.oid join pg_class i on i.oid=x.indexrelid),
- 'policies',(select jsonb_agg(to_jsonb(p) order by schemaname,tablename,policyname) from pg_policies p join rel r on p.schemaname=r.nspname and p.tablename=r.relname),
- 'triggers',(select jsonb_agg(jsonb_build_array(r.nspname,r.relname,t.tgname,t.tgenabled,pg_get_triggerdef(t.oid)) order by r.nspname,r.relname,t.tgname) from rel r join pg_trigger t on t.tgrelid=r.oid and not t.tgisinternal),
- 'functions',(select jsonb_agg(jsonb_build_array(n.nspname,p.proname,pg_get_function_identity_arguments(p.oid),p.prosecdef,p.proconfig,p.proowner,(select coalesce(jsonb_agg(jsonb_build_array(a.grantor,a.grantee,a.privilege_type,a.is_grantable) order by a.grantor,a.grantee,a.privilege_type,a.is_grantable),'[]') from aclexplode(nullif(coalesce(p.proacl,acldefault('f',p.proowner)),'{}'::aclitem[])) a),pg_get_functiondef(p.oid)) order by n.nspname,p.proname,pg_get_function_identity_arguments(p.oid)) from pg_proc p join pg_namespace n on n.oid=p.pronamespace where p.prokind in ('f','p') and (n.nspname='civil_private' or (n.nspname='public' and left(p.proname,6)='civil_') or n.nspname='auth')),
- 'publication',(select jsonb_agg(to_jsonb(p) order by pubname,schemaname,tablename) from pg_publication_tables p join rel r on p.schemaname=r.nspname and p.tablename=r.relname)
-)::text`));
-// Compare semantic ACL entries, including ownership, not incidental ACL array order.
+// Real object files and bucket-style paths (fixture content) exercise the
+// actual Storage pack/unpack path; owner identifiers come from the fixture
+// database so the consistency check is meaningful, not decorative.
+let objectPaths=[
+ 'case/00000000-0000-4000-8000-000000000001/photo.bin',
+ 'case/00000000-0000-4000-8000-000000000001/notes.txt',
+ 'avatar/00000000-0000-4000-8000-000000000002/avatar.bin',
+];
 // Report only fixed diagnostic phases or schema section names, never row contents.
 let phase='initialization';
-function compareInventory(actual,expected,label){
- const keys=[...new Set([...Object.keys(actual),...Object.keys(expected)])];
- const different=keys.filter(k=>JSON.stringify(actual[k])!==JSON.stringify(expected[k]));
- if(different.length){
-  console.error('CIVIL restore '+label+' mismatch in '+different.map(k=>/^[a-zA-Z0-9_.-]+$/.test(k)?k:'invalid-key').join(', '));
-  throw Error('inventory_mismatch');
- }
-}
 async function main(){
  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'civil-db-restore-'));
  const file=n=>path.join(dir,n),passphrase=crypto.randomBytes(48).toString('hex');
+ // A current-dated recovery point keeps the monitoring freshness check meaningful.
+ const bundleName='civil-backup-'+new Date().toISOString().slice(0,19).replace(/[-:]/g,'')+'Z-postgres-fixture';
  let created=false;
  try{
   phase='acl-normalization-preflight';
@@ -66,37 +45,64 @@ async function main(){
   assert.ok(emptyAcl===0&&missingAcl===0&&tableDefault>0&&functionDefault>0,'ACL normalization must preserve default grants and accept empty ACLs');
   console.log('PASS CIVIL ACL normalization preflight: empty, absent and default grants');
   phase='source-inventory';
-  const before=fingerprint(source),beforeSchema=schema(source);
+  const before=drill.fingerprint(query,source),beforeSchema=drill.schema(query,source);
   assert.ok(Object.keys(before).length>=6,'missing foundation relations');
+  const caseIds=JSON.parse(query(source,`select coalesce(jsonb_agg(id::text order by id),'[]')::text from public.civil_cases`));
+  const profileIds=JSON.parse(query(source,`select coalesce(jsonb_agg(id::text order by id),'[]')::text from public.civil_profiles`));
+  if(caseIds.length&&profileIds.length)objectPaths=[
+   'case/'+caseIds[0]+'/photo.bin',
+   'case/'+caseIds[0]+'/notes.txt',
+   'avatar/'+profileIds[0]+'/avatar.bin',
+  ];
   phase='database-dump';
   const dump=run(['pg_dump','-U','postgres','-d',source,'--format=custom']);
   assert.ok(dump.length>0);
   await fs.writeFile(file('db.dump'),dump,{mode:0o600});
-  await fs.writeFile(file('storage.fixture'),crypto.randomBytes(65536),{mode:0o600});
+  phase='storage-pack';
+  const storageDir=file('storage-source');
+  for(const rel of objectPaths){
+    await fs.mkdir(path.dirname(path.join(storageDir,rel)),{recursive:true,mode:0o700});
+    await fs.writeFile(path.join(storageDir,rel),rel.endsWith('.txt')?Buffer.from('synthetic case note'):crypto.randomBytes(40960),{mode:0o600});
+  }
+  await packStorage(storageDir,file('storage.packed'));
   const identity={environment:'ci-civil',backupId:'postgres-fixture',passphrase};
   phase='encrypt-bundle';
-  await createBundle({...identity,destination:file('encrypted'),components:{database:file('db.dump'),storage:file('storage.fixture')}});
+  await fs.mkdir(file('backups'),{mode:0o700});
+  await createBundle({...identity,destination:file('backups/'+bundleName),components:{database:file('db.dump'),storage:file('storage.packed')}});
   phase='verify-decrypt-bundle';
-  await recoverBundle({...identity,source:file('encrypted'),destination:file('recovered')});
-  assert.deepEqual(await fs.readFile(file('recovered/storage')),await fs.readFile(file('storage.fixture')));
+  await recoverBundle({...identity,source:file('backups/'+bundleName),destination:file('recovered')});
   phase='create-isolated-target';
   run(['createdb','-U','postgres',target]);created=true;
   phase='restore-database';
   run(['pg_restore','-U','postgres','-d',target,'--exit-on-error','--single-transaction'],{input:await fs.readFile(file('recovered/database'))});
   phase='compare-restored-row-inventory';
-  compareInventory(fingerprint(target),before,'rows');
+  drill.compareInventory(drill.fingerprint(query,target),before,'rows');
   phase='compare-restored-schema-inventory';
-  compareInventory(schema(target),beforeSchema,'schema');
+  drill.compareInventory(drill.schema(query,target),beforeSchema,'schema');
   phase='check-restored-authorization';
-  const denied=query(target,`set role authenticated; select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000002',false); select count(*) from public.civil_cases where client_id is distinct from auth.uid();`);
-  assert.equal(denied.split('\n').at(-1),'0','cross-client policy failed after restore');
+  assert.equal(drill.checkAuthorization(query,target),'cross-account denial verified');
+  phase='verify-storage-objects';
+  await drill.verifyStorageComponent(file('recovered/storage'),file('storage-restored'),{expectedPaths:objectPaths});
+  for(const rel of objectPaths)assert.deepEqual(await fs.readFile(path.join(file('storage-restored'),rel)),await fs.readFile(path.join(storageDir,rel)));
+  drill.verifyStorageConsistency({paths:objectPaths,caseIds,profileIds});
   phase='check-source-unchanged';
-  compareInventory(fingerprint(source),before,'source rows');
-  compareInventory(schema(source),beforeSchema,'source schema');
-  console.log('PASS CIVIL encrypted PostgreSQL backup and isolated restore: '+Object.keys(before).length+' table datasets; schema, constraints, indexes, RLS, grants, triggers, functions, publication membership, cross-client denial, synthetic file bytes; source unchanged');
+  drill.compareInventory(drill.fingerprint(query,source),before,'source rows');
+  drill.compareInventory(drill.schema(query,source),beforeSchema,'source schema');
+  phase='restore-verification-record';
+  await fs.writeFile(file('backups/'+bundleName+'/restore-verified.json'),JSON.stringify({format:VERIFIED_FORMAT,backupId:'postgres-fixture',verdict:'pass',verifiedAt:new Date().toISOString(),bundleDigest:await computeBundleDigest(file('backups/'+bundleName))}),{mode:0o600,flag:'wx'});
+  phase='monitor-facts';
+  const checks=evaluateFacts({points:await scanPoints(file('backups')),now:Date.now(),rpoMs:3600000,service:{healthy:true}});
+  assert.ok(checks.every(c=>c.status==='pass'),checks.map(c=>c.check+':'+c.status).join(','));
+  console.log('PASS CIVIL encrypted PostgreSQL backup and isolated restore: '+Object.keys(before).length+' table datasets; schema, constraints, indexes, RLS, grants, triggers, functions, publication membership, cross-client denial, real Storage object paths/bytes/hashes restored in isolation, retention verification record, monitoring facts; source unchanged');
  }finally{
   try{if(created)run(['dropdb','-U','postgres',target]);}
   finally{await fs.rm(dir,{recursive:true,force:true});}
  }
 }
-main().catch(error=>{const code=typeof error?.status==='number'?'command-exit-'+error.status:typeof error?.code==='string'&&/^[A-Z0-9_]+$/.test(error.code)?error.code:'check-failed';console.error('FAIL CIVIL isolated backup/restore acceptance: phase='+phase+' code='+code);process.exitCode=1;});
+main().catch(error=>{
+  const code=typeof error?.status==='number'?'command-exit-'+error.status:typeof error?.code==='string'&&/^[A-Z0-9_]+$/.test(error.code)?error.code:'check-failed';
+  // Print a sanitized root-cause message: printable ASCII only, no row data.
+  const message=typeof error?.message==='string'&&/^[\x20-\x7E]{1,200}$/.test(error.message)?' message="'+error.message+'"':'';
+  console.error('FAIL CIVIL isolated backup/restore acceptance: phase='+phase+' code='+code+message);
+  process.exitCode=1;
+});

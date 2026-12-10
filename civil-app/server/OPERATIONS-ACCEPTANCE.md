@@ -1,37 +1,45 @@
-# CIVIL — isolated acceptance checkpoint and hosted release gate
+# CIVIL — isolated acceptance and hosted release gate
 
 Status: **ISOLATED ACCEPTANCE PASS / HOSTED RELEASE HOLD**.
-Verified code: `267433c208e7559bf24d6ef2cb355ff2ed34ea84`.
-Evidence recorded 2026-12-09. PR #4 remains draft; this record is not deployment approval.
 
-## Evidence
+## Verified source checkpoint
 
-- [Isolated Supabase baseline and hardening](https://github.com/armshokri-debug/Civil-App/actions/runs/48240956600): both jobs succeeded. Exact confirmation/recovery template bytes served; SMTP capture; real local Auth and JWT; verified-email activation; password replacement and old-password denial; PostgREST project lifecycle and revision rejection; independent-browser case and direct messaging; Realtime cross-account isolation; private image/Storage constraints; role approval, disable/re-enable and invitation lifecycle; single-use activation; server-only invitation operations and concurrent claim/quota; rollback preserving Auth and reapplication.
-- [Civil App CI and Pages](https://github.com/armshokri-debug/Civil-App/actions/runs/48240956617): database and build succeeded; deploy skipped. PostgreSQL grants/RLS, authenticated concurrency and encrypted isolated restore of 13 table datasets (schema, constraints, indexes, RLS, grants, triggers, functions, publication membership and synthetic file bytes); rollback passed.
-- The previous local template route/HTTP preflight blocker is closed for this exact code. Do not repeat it unless code or dependency versions change or a regression occurs.
-- These are disposable-stack results. They establish neither hosted readiness nor production email delivery, uptime or backup retention.
+- Parent candidate: `a2bdf2bd3455fa577a197b5b5dadd636dee64f19` on `dev/civil-combined-validation`.
+- [CI run 48248595395](https://github.com/armshokri-debug/Civil-App/actions/runs/48248595395): build passed with 89 Node tests and 16 Chromium/WebKit viewport configurations; PostgreSQL acceptance, encrypted isolated restore and fixture rollback passed; isolated local Supabase baseline and hardening matrices passed. The deployment job was skipped.
+- This evidence is for that exact parent candidate, not the new versioned-migration/operations package until its own checks pass. It establishes no hosted readiness, production email delivery, uptime, backup retention or recovery of real Storage objects.
+- Isolated evidence for this production package: draft PR #5 checks on `dev/civil-production-deepseek` (full Node test suite including the new operational components, the real-object Storage pack/restore rehearsal with retention-verification record and monitoring facts, disposable-PostgreSQL acceptance and rollback, and both isolated local Supabase suites) pass with the deployment job skipped; see the pull request for exact run links.
+- Draft PR #4 is the parent validation candidate. This record is not deployment approval.
 
-## Next milestone: hosted pilot acceptance (fail closed)
-
-Use only a dedicated CIVIL target, never Pure Function resources. Prefer a fresh empty target; if any existing Auth users are discovered, stop and require an explicitly reviewed profile-backfill plan instead of silently proceeding.
+## Hosted pilot gates — all remain HOLD
 
 | Gate | Required evidence | State |
 |---|---|---|
-| Target identity | approved isolated host/project, exact HTTPS app origin and ownership; no shared PF credentials/resources | HOLD |
-| Migration | reproducible reviewed schema migration from pinned code, empty-target preflight, no private schema exposed; database advisor results reviewed | HOLD |
-| Auth | confirmed-email requirement; trusted Site URL and explicit redirects; first admin provisioned through authorized server-only procedure; no client-held service credential | HOLD |
-| Transport | dedicated authorized test mailbox; real confirmation, recovery and invitation delivery; verified sender, trusted link origin, token handling, no sensitive logs | HOLD |
-| API and abuse | server-only invite boundary, bounded request/rate limits, authorization, failure recovery; validate direct API and browser with synthetic accounts | HOLD |
-| Data | private Storage, RLS, Realtime isolation on hosted target, cross-user denial and closed-case behavior | HOLD |
-| Recovery and operations | encrypted independent backup, retention, isolated restore including actual object bytes, monitored failure and capacity, TLS and rollback plan | HOLD |
-| Pilot release | end-to-end client/expert/admin sign-off, smoke test and explicit owner release approval | HOLD |
+| Target identity | Owner-approved dedicated CIVIL project and region, verified ownership, exact HTTPS app origin; no shared Pure Function resource | HOLD |
+| Migration | Reviewed versioned migration, successful read-only fresh-target preflight, dry run and database-advisor review on the approved target | HOLD |
+| First administrator | Reviewed, tested, audited server-only bootstrap; no browser/service-key shortcut | Isolated PASS / Hosted execution HOLD — one-shot DBA-only bootstrap implemented and fixture-proven (single-use marker, verified-email and no-active-admin preconditions, browser-identity privilege denial); hosted run needs the owner-approved candidate and target |
+| Auth and email | Confirmation/recovery configuration, authorized test mailbox, verified sender/domain, inbox acceptance, safe token handling and redacted logs | HOLD |
+| API and abuse | Trusted TLS proxy, per-IP controls, bounded timeouts/body, service/process limits, database quota and incident monitoring tested together | HOLD |
+| Data security | Hosted RLS, private Storage limits and Realtime isolation; positive and cross-account negative checks | HOLD |
+| Backup and recovery | Scheduled encrypted CIVIL backup including actual Storage object bytes, approved retention/key custody, isolated restore and owner-approved RPO/RTO | Component-level PASS (isolated) / Hosted schedule HOLD — direct authenticated bucket export and isolated restoration with database/Storage consistency, digest-bound verification records, failed-recovery blocking, one-command drills, supervision, monitoring with alert delivery, deployment units and the one-shot first-admin bootstrap are implemented and CI-proven (`scripts/core/backup-*`, `storage-export.cjs`, `restore-drill.cjs`, `supervisor.cjs`, `supervise.cjs`, `monitor.cjs`, `alerts.cjs`, `target-identity.cjs`, `first-admin.cjs`, `server/db/bootstrap/`, `server/deploy/`); hosted bucket operation, hosted schedule, key custody and off-host storage remain operator work |
+| Qeshm pilot | Synthetic role journeys, field-device/network acceptance, support and stop-pilot procedure; signed owner go/no-go | HOLD |
 
-Collect redacted evidence against the exact candidate and record it before changing the release state. Do not log tokens, service credentials, private addresses or email bodies. No production account, email, migration, merge or deployment is authorized by this checkpoint.
+The repository has a versioned baseline at `db/migrations/20261209103217_civil_foundation.sql` and a read-only guard at `db/preflight/fresh-target.sql`. The migration is for a fresh dedicated target only; there is no Auth-user backfill. The first-admin bootstrap is implemented and fixture-tested; its hosted execution remains unapproved. CI's Storage rehearsal uses real fixture object files with bucket-style paths, not an export of a hosted bucket. See [`PRODUCTION-READINESS.md`](PRODUCTION-READINESS.md) for the deployment architecture, migration procedure, recovery limits and Qeshm acceptance matrix.
 
-Next action: prepare a dedicated target preflight and a single owner handoff for missing infrastructure/provider authorization. Execute non-mutating checks first; no hosted changes without approval.
+## Target preflight and owner handoff
 
-## Fresh-target guard and owner handoff
+Run the read-only guard only after the exact project/host identity is independently approved, using protected DBA connection configuration. It rejects existing CIVIL objects, Auth users, Storage data and unrelated public application relations. It does not prove project ownership, inspect every private schema, configure Auth/API exposure, or establish hosted backups. Any preflight failure is a hard stop; do not bypass it or retry on another target.
 
-Run `server/db/preflight/fresh-target.sql` through a trusted DBA session **only after** the exact project/host identity is independently approved as CIVIL. Use protected connection configuration, not secrets in command arguments or chat. The script runs in a read-only transaction; it rejects absent provider objects/roles, existing CIVIL schema/roles, Auth users, Storage data or non-extension public relations. It never migrates, creates users, or authorizes release. It cannot prove ownership, absence of unrelated private schemas, exposed API configuration, provider credentials or hosted backups. The disposable baseline and hardening suites exercise both the clean and already-provisioned paths.
+Required owner decisions before hosted work: dedicated CIVIL target and region; exact cloud application URL; authorized hosting/operator for the static artifact and invitation service; first-admin bootstrap approver; approved sender/domain and test mailbox; actual Storage backup/restore operator; acceptable RPO/RTO and retention; support/incident contact; pilot cohort and explicit release approver. Do not send passwords, private keys or service credentials in chat, GitHub, or source control.
 
-**Owner handoff:** approve/provide a dedicated CIVIL Supabase target (hosted project ref or independently managed instance identity), exact HTTPS application URL, authorized sender/domain and designated test mailbox, and the intended host/operator for the invitation service and recovery storage. No passwords, private keys or service credentials in chat or GitHub. If a target does not exist, obtain explicit approval for its creation and any costs before provisioning. Keep invitations disabled until all transport and abuse-control gates have passed.
+No production account, real email, hosted migration, merge or deployment is authorized by this checkpoint.
+
+## Supervisor review checkpoint
+
+[CI 48303344551](https://github.com/armshokri-debug/Civil-App/actions/runs/48303344551) and [isolated Supabase CI 48303344606](https://github.com/armshokri-debug/Civil-App/actions/runs/48303344606) both passed for `1c92ad66d41611e3728363d650faf4eae79be9a5` (127 Node tests, zero failures; deploy skipped). The subsequent independent-cluster drill guard, cleanup and incomplete-newest retention fix require their own passing checks. No hosted recovery is authorized by this record.
+
+### Storage provider compatibility review
+The preceding isolated acceptance passed at `cffcbac6a6bd15f320b15a7ece76672374fcec27` (127 tests, all four CI jobs, deploy skipped). The subsequent Storage adapter revision walks paginated folder entries (`id` and `metadata` null for folders), rejects malformed/duplicate entries and listing drift, and restores only into an empty bucket without upsert, checking uploaded bytes and final inventory. Fixtures model nested provider listing. This does not establish an atomic database/object snapshot or provider-hosted restore acceptance; both remain HOLD. Use only an independently approved disposable restore target.
+
+## Final isolated release candidate boundary
+
+The predecessor `fbd392b0adaf22e01f17e5c6090f0f1da56207d4` passed [CI](https://github.com/armshokri-debug/Civil-App/actions/runs/48525587799) (127 tests, zero failures) and [real isolated Supabase](https://github.com/armshokri-debug/Civil-App/actions/runs/48525587761), including actual nested Storage export and private disposable bucket restore. The final package adds direct-project database targeting, explicit TLS and sanitized libpq environment, transactional invocation of first-admin SQL (not just function installation), serialized backup publication/retention, supervisor stale-probe rejection, and proxy/service hardening. Its own CI is required. Hosted gates remain HOLD: source identity/region, provider permissions and TLS, quiesced consistent DB/Storage recovery and full isolated hosted restore, mail, domain, operator, backup custody/RPO/RTO, field pilot and owner go/no-go. A green check is not hosted deployment permission.

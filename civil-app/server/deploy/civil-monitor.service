@@ -1,0 +1,17 @@
+# Operational monitoring: evaluates recovery points against the owner's RPO,
+# the isolated-restore verification records and the service health endpoint,
+# then delivers one redacted alert per failed run to the approved HTTPS
+# webhook (CIVIL_ALERT_WEBHOOK in /etc/civil/monitor.env). Exits 1 on failure
+# so journal-based alerting also sees the run.
+[Unit]
+Description=CIVIL operational monitoring and alerting
+
+[Service]
+Type=oneshot
+User=civil
+Group=civil
+EnvironmentFile=/etc/civil/monitor.env
+WorkingDirectory=/opt/civil/civil-app
+ExecStart=/usr/bin/node scripts/core/monitor.cjs
+NoNewPrivileges=true
+PrivateTmp=true

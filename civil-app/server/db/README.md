@@ -1,6 +1,6 @@
 # CIVIL independent database foundation
 
-SQL proposal for a fresh, disposable PostgreSQL/Supabase target only. Not a production migration. No Pure Function tables, data or credentials. The proposal is applied to the disposable PostgreSQL 17 CI service with a synthetic `auth.uid()` fixture (`tests/auth-fixture.sql`); no Supabase project or real user data is ever touched.
+`proposals/foundation.sql` is the isolated PostgreSQL acceptance source; the equivalent versioned fresh-target artifact is `migrations/20261209103217_civil_foundation.sql`. Neither has been applied to a hosted project. No Pure Function tables, data or credentials. The proposal is applied to a disposable PostgreSQL 17 CI service with a synthetic `auth.uid()` fixture (`tests/auth-fixture.sql`); no Supabase project or real user data is touched.
 
 ## Scope
 
@@ -27,16 +27,13 @@ Part 2 (hardening package):
 
 `tests/supabase-hardening.mjs` is the real-stack complement (local disposable Supabase only): actual Auth JWT, PostgREST, service-role delivery boundary, Storage policy runtime, invitation/activation and rollback with Auth preservation.
 
-## Required CI steps (owned by the supervising architect)
+## Continuous acceptance and evidence boundary
 
-The current `database` job applies three files. This package adds two optional steps, deliberately **not** edited here because `.github/workflows/**` is owned by ChatGPT:
+The current CI applies the proposal to a disposable PostgreSQL 17 fixture, runs authorization/lifecycle/concurrency acceptance, proves the one-shot first-administrator bootstrap (`bootstrap/first-admin.sql` + `tests/bootstrap-check.sql`: single-use marker, verified-email precondition, no-active-administrator precondition, browser-identity privilege denial), rehearses encrypted `pg_dump` plus a real Storage object pack (bucket-style paths, per-object digests) restored in isolation with full inventory comparison and database/Storage owner consistency, and executes the fixture-only rollback assertions. The separate local Supabase workflow uses pinned CLI 3.2.0, a fresh unlinked stack and local-only endpoints; its baseline and hardening suites apply the versioned migration in `migrations/20261209103217_civil_foundation.sql` and exercise actual local Auth/JWT, PostgREST, Storage and Realtime behavior. The migration body is checked against `proposals/foundation.sql` by `tests/migration-sync.test.js`.
 
-1. After `acceptance.sql`:
-   `docker exec -i "$DB_CONTAINER" psql -X -U postgres -d civil_fixture -v ON_ERROR_STOP=1 < civil-app/server/db/proposals/rollback.sql`
-   then the same for `civil-app/server/db/tests/rollback-check.sql`.
-2. In the isolated Supabase job (pinned CLI 3.2.0, local-only), run `node server/db/tests/supabase-hardening.mjs` after `npm ci`, with `CIVIL_LOCAL_ONLY=1` and `CIVIL_LOCAL_STATUS` set, and `postgresql-client` installed. It must run inside `civil-app/` so the locked SDK resolves.
+At parent checkpoint `a2bdf2bd3455fa577a197b5b5dadd636dee64f19`, CI run 48248595395 passed the disposable PostgreSQL/restore/rollback and both local Supabase suites. Deployment was skipped. That run predates the versioned-migration refactor in this branch; the current branch needs its own checks before the migration is considered validated.
 
-Until those steps run, rollback execution and the real-stack behaviours are **not verified** and must not be reported as passing.
+These are isolated synthetic results only. They do not verify any hosted target, actual mail provider delivery, hosted backup schedule/key custody, or export/restore of hosted Storage object bytes (the rehearsal packs and restores local fixture object files only). Do not describe them as production acceptance.
 
 ## Rollback
 
@@ -44,9 +41,10 @@ Until those steps run, rollback execution and the real-stack behaviours are **no
 
 ## Migration notes
 
-- Apply to a fresh CIVIL-only project, then regenerate a CLI migration and run the database advisors.
-- Disable Auth auto-confirm: activation requires `email_confirmed_at`.
-- The provisioning trigger does not backfill existing `auth.users` rows. Backfill `civil_profiles` explicitly before enforcing access on an existing project.
-- `civil_private` must stay outside PostgREST exposed schemas; `service_role` is the only server identity with delivery access.
+- `migrations/20261209103217_civil_foundation.sql` is the versioned fresh-target baseline. Isolated Supabase acceptance applies it directly; a Node test keeps its statements equivalent to `proposals/foundation.sql`.
+- Run `preflight/fresh-target.sql` first on an independently approved target. Any existing Auth users, Storage data, CIVIL objects or unrelated public app relations stop migration. There is no automatic profile backfill.
+- Disable Auth auto-confirm: activation requires `email_confirmed_at`. Keep `civil_private` outside PostgREST exposed schemas; only the trusted server identity may perform invitation delivery.
+- The first administrator is created after the migration by the DBA only, with `db/bootstrap/first-admin.sql` (one-shot, verified-email precondition, no active administrator, marker-bound; see `tests/bootstrap-check.sql`). It is never part of the migration and never granted to browser identities.
+- Hosted application remains unapproved and unexecuted. See [`migrations/README.md`](migrations/README.md) for the apply/rollback gate and [`../PRODUCTION-READINESS.md`](../PRODUCTION-READINESS.md) for outstanding release evidence.
 
 References: Pure Function pinned main bb94d7e9e12c5a2cb88ca58b99af384f79ff5f81 (deny-by-default RLS and negative-test patterns; email/invitation reliability contracts), Supabase RLS and Securing your API docs.
