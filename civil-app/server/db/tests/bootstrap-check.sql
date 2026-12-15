@@ -24,11 +24,21 @@ do $b3$ begin
   exception when others then if sqlstate<>'22023' then raise exception 'unexpected sqlstate %',sqlstate; end if; end;
 end $b3$;
 
--- 2. Success: verified email promoted, marker bound to the promoted identity.
+-- 2. A verified email without a password is not eligible. A freshly
+-- provisioned profile must become usable in the same one-shot transaction.
+update auth.users set encrypted_password='' where email='c2@example.test';
+do $no_password$ begin
+  begin perform civil_private.civil_first_admin_bootstrap('c2@example.test');
+    raise exception 'passwordless bootstrap accepted';
+  exception when others then if sqlstate<>'22023' then raise; end if; end;
+  if exists(select 1 from civil_private.civil_bootstrap) then raise exception 'failed bootstrap consumed marker'; end if;
+end $no_password$;
+update public.civil_profiles set enabled=false,password_ready=false where id='00000000-0000-4000-8000-000000000001';
+-- 3. Success: verified password user promoted, marker bound to identity.
 do $b1$ declare v_id uuid; begin
   v_id:=civil_private.civil_first_admin_bootstrap('c1@example.test');
   if v_id is distinct from '00000000-0000-4000-8000-000000000001' then raise exception 'bootstrap promoted the wrong identity'; end if;
-  if not exists(select 1 from public.civil_profiles where id=v_id and role='admin' and enabled) then raise exception 'bootstrap did not enable the administrator'; end if;
+  if not exists(select 1 from public.civil_profiles where id=v_id and role='admin' and enabled and password_ready) then raise exception 'bootstrap did not activate the administrator'; end if;
   if not exists(select 1 from civil_private.civil_bootstrap where id=1 and admin_id=v_id and email_digest=md5('c1@example.test')) then raise exception 'bootstrap marker not bound'; end if;
 end $b1$;
 

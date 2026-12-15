@@ -75,6 +75,10 @@ async function main(){
  applyMigration();
  assert.throws(checkFreshTarget,e=>e.status!==0&&String(e.stderr).includes('CIVIL_PREFLIGHT_ALREADY_PROVISIONED'));
  console.log('PASS CIVIL fresh target preflight rejects provisioned schema');
+ phase='pilot-preflight';
+ const pilotGuard=fileURLToPath(new URL('../preflight/hosted-pilot-readiness.sql',import.meta.url));
+ const checkPilotGuard=()=>execFileSync('psql',[db.href,'-X','-qAt','-v','ON_ERROR_STOP=1','-f',pilotGuard],{encoding:'utf8',stdio:['ignore','pipe','pipe'],timeout:30000});
+ assert.match(checkPilotGuard(),/PASS CIVIL hosted-pilot database preflight/);
  phase='authenticated-user-bootstrap';
  const password='SyntheticOnly!'+randomBytes(18).toString('hex');
  const emailFor=name=>'civil-'+name+'-'+randomUUID()+'@example.test';
@@ -94,10 +98,16 @@ async function main(){
  }
  assert.ok(ready,'Data API schema reload or anonymous denial not confirmed');
  const adminUser=await user('admin');
- assert.equal(await check(adminUser.c.rpc('civil_activate',{p_token:null,p_name:'Local admin'})),'client');
- sql("update public.civil_profiles set role='admin',enabled=true,password_ready=true where id='"+adminUser.id+"'::uuid");
+ assert.equal((await access(adminUser.c)).passwordReady,false);
+ assert.throws(checkPilotGuard,e=>e.status!==0&&String(e.stderr).includes('CIVIL_PILOT_NOT_EMPTY'));
+ const bootstrapFile=fileURLToPath(new URL('../bootstrap/first-admin.sql',import.meta.url));
+ execFileSync('psql',[db.href,'-X','-q','-v','ON_ERROR_STOP=1','-v','admin_email='+adminUser.email,'--single-transaction','--file',bootstrapFile,'--file','-'],{input:"select civil_private.civil_first_admin_bootstrap(:'admin_email');\n",stdio:['pipe','ignore','pipe'],timeout:30000});
+ const promoted=await access(adminUser.c);
+ assert.equal(promoted.role,'admin');assert.equal(promoted.enabled,true);
+ assert.equal(promoted.passwordReady,true);assert.equal(promoted.approvalState,'active');
+ await denied(adminUser.c.rpc('civil_activate',{p_token:null,p_name:'Cannot self-demote'}));
  assert.equal((await access(adminUser.c)).role,'admin');
- console.log('PASS CIVIL local Auth, provisioning and server-owned administrator promotion');
+ console.log('PASS CIVIL real local Auth, one-shot verified-password first-admin and self-activation denial');
 
  phase='verified-email-activation-gate';
  const owner=await user('owner');
