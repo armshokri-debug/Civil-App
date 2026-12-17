@@ -11,6 +11,9 @@ concurrency:
   group: civil-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
+  preview-guard:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/ai-studio-preview.yml
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -121,7 +124,7 @@ jobs:
           done
   deploy:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-    needs: [build, database]
+    needs: [build, database, preview-guard]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
