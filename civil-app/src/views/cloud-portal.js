@@ -8,6 +8,8 @@ import {createAccountService,validPassword} from '../lib/auth/account.js';
 import {states,stages,requestCategory} from '../lib/cases.js';
 import {categories,label,money,fa} from '../data/catalog.js';
 import {createUi} from '../ui/primitives.js';
+import {projectQueue,availableCaseActions} from '../lib/project-queue.js';
+import {caseQueueControls} from '../ui/case-queue.js';
 
 const roles={client:'مشتری',expert:'متخصص',admin:'مدیر سیویل'};
 const labels={create:'ثبت درخواست',assign:'تخصیص متخصص',accept:'پذیرش کار',decline:'رد پیشنهاد کار',quote:'ارسال پیشنهاد قیمت',approve:'تأیید قیمت',revise:'درخواست اصلاح قیمت',start:'شروع اجرا',report:'ثبت گزارش پیشرفت',submit:'ارسال گزارش پایان کار',confirm:'تأیید تحویل',rework:'درخواست اصلاح اجرا',review:'ثبت امتیاز',cancel:'لغو درخواست',message:'ثبت یادداشت پرونده'};
@@ -16,7 +18,8 @@ const issue=e=>errors[e?.code]||'عملیات انجام نشد. وضعیت حس
 const draft=()=>({kind:'project',category:'contract',title:'',description:'',address:'',date:'',budget:'',expert:''});
 export function createCloudPortal(React,client,initialLink=null,{inviteSendEnabled=false}={}){
  const account=createAccountService(client);
- const {h,el,btn,icon}=createUi(React);
+ const ui=createUi(React);
+ const {h,el,btn,icon}=ui;
  // Explicit control name: a wrapped select's option text must not become
  // part of its accessible name. Keep the existing visual label/layout.
  const field=(title,props,tag='input',children)=>h('label',{className:'field'},el('span','field-label',title),h(tag,{...props,'aria-label':title},children));
@@ -64,6 +67,7 @@ export function createCloudPortal(React,client,initialLink=null,{inviteSendEnabl
  }
  function Workspace({runtime,state,leave}){
   const [view,setView]=React.useState('cases'),[detail,setDetail]=React.useState(null),[experts,setExperts]=React.useState([]),[form,setForm]=React.useState(draft),[action,setAction]=React.useState(''),[note,setNote]=React.useState(''),[amount,setAmount]=React.useState(''),[expert,setExpert]=React.useState(''),[rating,setRating]=React.useState('5'),[message,setMessage]=React.useState(''),[busy,setBusy]=React.useState(false),[notice,setNotice]=React.useState('');
+  const [caseQuery,setCaseQuery]=React.useState(''),[caseFilter,setCaseFilter]=React.useState('all');
   const [inbox,setInbox]=React.useState({threads:[],experts:[]}),[threadKey,setThreadKey]=React.useState(''),[directText,setDirectText]=React.useState(''),[newExpert,setNewExpert]=React.useState(''),[signal,setSignal]=React.useState(0),[synced,setSynced]=React.useState(0),[liveStatus,setLiveStatus]=React.useState('connecting');
   const [adminData,setAdminData]=React.useState({users:[],invitations:[],skills:[],delivery:[]}),[adminQuery,setAdminQuery]=React.useState(''),[inviteDraft,setInviteDraft]=React.useState({email:'',role:'expert',name:''}),[confirmAdmin,setConfirmAdmin]=React.useState(null);
   const [skillEdit,setSkillEdit]=React.useState(null);
@@ -185,7 +189,7 @@ export function createCloudPortal(React,client,initialLink=null,{inviteSendEnabl
   const open=()=>run(async()=>{const list=await runtime.directory();if(live.current){setExperts(list);setView('directory');}});
   const create=()=>run(async()=>{const list=await runtime.directory();if(live.current){setExperts(list);setForm(draft());setView('create');}});
   const show=caseId=>run(async()=>{const result=await runtime.detail(caseId,{includeMessages:true});const list=result.actions.includes('assign')?await runtime.directory():[];if(live.current){setDetail(result);setExperts(list);setAction('');setExpert('');setNote('');setAmount('');setRating('5');setMessage('');setView('detail');}});
-  const mutate=fn=>run(async()=>{const result=await fn();if(live.current&&result.state.status==='ready'){setView('cases');setDetail(null);setForm(draft());setNotice('عملیات در سرور ثبت شد.');}});
+  const mutate=fn=>run(async()=>{const result=await fn();if(live.current&&result.state.status==='ready'){setView('cases');setDetail(null);setForm(draft());setCaseQuery('');setCaseFilter('all');setNotice('عملیات در سرور ثبت شد.');}});
   const refreshConversation=()=>run(async()=>{
    if(!detail)return;
    const next=await runtime.detail(detail.case.id,{includeMessages:true});
@@ -208,7 +212,13 @@ export function createCloudPortal(React,client,initialLink=null,{inviteSendEnabl
   const buttons=()=>el('div','civil-cloud-nav',btn('پروژه‌ها',()=>{setView('cases');setDetail(null);setNotice('');},'secondary','orders',{disabled:busy}),btn('متخصصان',open,'secondary','users',{disabled:busy}),btn('پیام‌ها',openInbox,'secondary','chat',{disabled:busy}),profile.role==='admin'&&btn('مدیریت کاربران',openAdministration,'secondary','users',{disabled:busy}),profile.role==='client'&&btn('ثبت درخواست',create,'primary','plus',{disabled:busy}),btn('به‌روزرسانی',()=>{if(view==='administration')openAdministration();else if(view==='inbox')run(async()=>{await runtime.refresh({quiet:true});const data=await runtime.inbox();if(live.current)setInbox(data);});else if(view==='detail')run(async()=>{const s=await runtime.refresh({quiet:true});if(s.status==='ready'&&s.cases.some(c=>c.id===detail?.case.id)){const d=await runtime.detail(detail.case.id,{includeMessages:true});if(live.current){setDetail(d);setAction('');}}else if(live.current)setView('cases');});else run(()=>runtime.refresh({quiet:true}));},'secondary',null,{disabled:busy}));
   const choose=(value,onChange,category,required=false)=>field('متخصص',{value,onChange:e=>onChange(e.target.value),required,disabled:busy},'select',[option('',required?'انتخاب متخصص':'بدون انتخاب متخصص'),...experts.filter(e=>e.skills.includes(category)).map(e=>option(e.id,e.displayName))]);
   const input=(title,key,props={},tag='input')=>field(title,{value:form[key],onChange:e=>set(key,e.target.value),disabled:busy,...props},tag);
-  const list=()=>el('section','civil-cloud-section',el('div','section-heading',h('h1',null,profile.role==='admin'?'مدیریت پروژه‌ها':'پروژه‌ها و درخواست‌های من'),el('span','muted',fa(items.length)+' پرونده')),el('div','civil-cloud-case-grid',...items.map(o=>h('button',{key:o.id,type:'button',className:'panel civil-cloud-case',disabled:busy,onClick:()=>show(o.id)},el('span','status stage-'+o.stage,states[o.status]),el('h2','',o.title),el('small','muted',label(o.category)),el('p','',o.address),o.quote!=null?el('strong','price',money(o.quote)):null))),!items.length&&el('p','panel muted','هنوز پرونده‌ای ثبت نشده است.'));
+  const list=()=>{
+   const queue=projectQueue(items,{actor:profile,filter:caseFilter,query:caseQuery});
+   return el('section','civil-cloud-section',el('div','section-heading',h('h1',null,profile.role==='admin'?'مدیریت پروژه‌ها':'پروژه‌ها و درخواست‌های من')),
+    caseQueueControls(React,ui,{queue,actor:profile,filter:caseFilter,query:caseQuery,onQuery:setCaseQuery,onFilter:setCaseFilter,cloud:true}),
+    el('div','civil-cloud-case-grid',...queue.visible.map(o=>h('button',{key:o.id,type:'button',className:'panel civil-cloud-case',disabled:busy,onClick:()=>show(o.id)},el('span','status stage-'+o.stage,states[o.status]),el('h2','',o.title),el('small','muted',label(o.category)),el('p','',o.address),availableCaseActions(profile,o).length>0&&el('small','case-queue-action','اقدام در دسترس'),o.quote!=null?el('strong','price',money(o.quote)):null))),
+    !queue.visible.length&&el('p','panel muted',items.length?'پرونده‌ای مطابق فیلترها نیست.':'هنوز پرونده‌ای ثبت نشده است.'));
+  };
   const directory=()=>el('section','civil-cloud-section',h('h1',null,'متخصصان ساختمان'),el('div','civil-cloud-case-grid',...experts.map(e=>h('article',{className:'panel',key:e.id},el('div','civil-cloud-person',el('span','civil-cloud-avatar',icon('user',28)),el('div','',h('h2',null,e.displayName),el('p','muted',e.skills.map(label).join(' · '))))))),!experts.length&&el('p','panel muted','هنوز متخصص تأییدشده‌ای وجود ندارد.'));
   const createForm=()=>el('section','civil-cloud-section',h('h1',null,'ثبت پروژه یا درخواست'),h('form',{className:'panel civil-cloud-form',onSubmit:e=>{e.preventDefault();mutate(()=>runtime.create(form));}},field('نوع درخواست',{value:form.kind,onChange:e=>set('kind',e.target.value),disabled:busy},'select',[option('project','پروژه'),option('service','خدمت')]),input('عنوان','title',{required:true,maxLength:90}),field('دسته‌بندی',{value:form.category,onChange:e=>set('category',e.target.value),disabled:busy},'select',categories.filter(c=>requestCategory(c[0],categories)).map(c=>option(c[0],c[1]))),input('شرح درخواست','description',{required:true,minLength:8,maxLength:1000,rows:4},'textarea'),input('محل اجرا','address',{required:true,maxLength:150}),input('تاریخ پیشنهادی','date',{type:'date'}),input('بودجه پیشنهادی (تومان)','budget',{type:'number',min:0,max:1e12,step:1}),choose(form.expert,v=>set('expert',v),form.category),h('button',{className:'primary big',type:'submit',disabled:busy},'ثبت در سرور')));
   const current=detail&&items.find(o=>o.id===detail.case.id&&o.revision===detail.case.revision);

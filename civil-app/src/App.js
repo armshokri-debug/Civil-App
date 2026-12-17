@@ -25,7 +25,7 @@ export function createApp(React){
    const demo=p.actor?true:readMode(this.storage);
    this.personalSnapshot=readPersonal(this.storage,p.actor,demo);
    this.roleSnapshot=p.actor?readRole(this.storage):null;
-   this.state={demo,roleData:this.roleSnapshot?.data??null,roleForm:{text:'',amount:'',expert:'',rating:'5'},thread:'',orderFilter:'all',data:this.personalSnapshot.data,page:'home',direction:'forward',history:[],query:'',category:'all',sort:'rating',expert:'ali',step:0,draft:newDraft(),order:'',chat:'ali',msg:'',marketQuery:'',marketFilter:'all',area:'150',low:'',high:'',estimateResult:null,aiQuestion:'',aiReply:'',rating:5,review:'',toast:'',storageError:this.personalSnapshot.issue||this.roleSnapshot?.issue||null};
+   this.state={demo,roleData:this.roleSnapshot?.data??null,roleForm:{text:'',amount:'',expert:'',rating:'5'},thread:'',orderFilter:'all',caseQuery:'',data:this.personalSnapshot.data,page:'home',direction:'forward',history:[],query:'',category:'all',sort:'rating',expert:'ali',step:0,draft:newDraft(),order:'',chat:'ali',msg:'',marketQuery:'',marketFilter:'all',area:'150',low:'',high:'',estimateResult:null,aiQuestion:'',aiReply:'',rating:5,review:'',toast:'',storageError:this.personalSnapshot.issue||this.roleSnapshot?.issue||null};
    Object.assign(this,
       createShellViews(this,React,ui),
       createHomeViews(this,React,ui),
@@ -71,7 +71,7 @@ export function createApp(React){
    const demo=!this.state.demo;
    try{this.storage.setItem('civil.workspace.mode',demo?'demo':'clean');}catch{return this.storageFailure('write');}
    this.personalSnapshot=readPersonal(this.storage,null,demo);
-   this.setState({demo,storageError:this.personalSnapshot.issue,data:this.personalSnapshot.data,page:'home',history:[],orderFilter:'all',query:'',category:'all',step:0,draft:newDraft(),order:'',chat:'ali',msg:'',review:'',toast:''},this.afterNavigation);
+   this.setState({demo,storageError:this.personalSnapshot.issue,data:this.personalSnapshot.data,page:'home',history:[],orderFilter:'all',caseQuery:'',query:'',category:'all',step:0,draft:newDraft(),order:'',chat:'ali',msg:'',review:'',toast:''},this.afterNavigation);
  };
  get roster(){return this.props.actor||this.state.demo?demoExperts:experts}
  get activeOrders(){return this.props.actor?visibleOrders(this.props.actor,this.state.roleData).map(o=>({...o,stage:stageForStatus(o.status)})):this.state.data.orders}

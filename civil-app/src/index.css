@@ -564,3 +564,16 @@ progress::-moz-progress-bar { background: var(--teal); }
 .role-header-actions{display:flex;align-items:center;gap:4px;flex-shrink:0}.role-header-actions .workspace-switch{display:inline-flex;align-items:center;gap:4px;padding-inline:7px}.role-header-actions svg{width:14px;height:14px}.workspace-label{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .role-summary{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 18px;background:var(--soft);border-radius:18px 34px 18px 24px;margin:12px 0}.role-summary-copy{min-width:0}.role-summary-actions{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}.role-summary-actions button{font-size:.77rem;min-height:44px;background:var(--surface)}.role-summary-actions .primary{background:var(--coral)}.role-summary p{font-size:.82rem}.management-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 0;border-bottom:1px solid var(--line);font-size:.86rem}.role-case .portal-action-row{margin-top:12px}.role-case .portal-event{overflow-wrap:anywhere}
 @media(max-width:600px){.role-summary{align-items:flex-start;flex-direction:column;padding:12px}.role-summary-actions{width:100%;justify-content:flex-start}.role-summary-actions button{flex:1}.role-header-actions .workspace-switch{font-size:.64rem;min-height:32px}.role-header-actions svg{display:none}}
+
+/* Shared project work queue; uses the existing CIVIL visual palette. */
+.case-queue-controls{display:grid;gap:12px;padding:16px;border:1px solid var(--line);border-radius:var(--radius);background:var(--surface);margin-block:12px 18px;min-width:0}
+.case-queue-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,120px),1fr));gap:10px}
+.case-queue-metric{display:grid;gap:4px;padding:12px;border-radius:12px;background:var(--soft);min-width:0}
+.case-queue-metric strong{font-size:1.55rem;color:var(--teal);line-height:1.25}
+.case-queue-controls .field{margin:0;min-width:0}
+.case-queue-controls input{width:100%;min-width:0;box-sizing:border-box}
+.case-queue-filters{display:flex;flex-wrap:wrap;gap:8px;margin:0!important;overflow:visible!important}
+.case-queue-filters button{min-height:44px;white-space:normal}
+.case-queue-results{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.case-queue-action{color:var(--teal);font-weight:700;font-size:.78rem}
+@media(max-width:480px){.case-queue-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.case-queue-controls{padding:12px}}

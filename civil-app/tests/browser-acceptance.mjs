@@ -125,7 +125,13 @@ async function check(browserType) {
         await p.getByRole('heading',{name:'گردش کار آزمایشی',exact:true}).waitFor();
         await leave();await login('مشتری','c02');await openOrders();
         assert.equal(await p.locator('.order-card').filter({hasText:'گردش کار آزمایشی'}).count(),0);
-        await leave();await login('مدیر سیویل','owner-demo');await click('مدیریت سیویل');await heading('مدیریت سیویل').waitFor();await openCase();
+        await leave();await login('مدیر سیویل','owner-demo');await click('مدیریت سیویل');await heading('مدیریت سیویل').waitFor();
+        await openOrders();await p.getByLabel('جستجوی پروژه‌ها',{exact:true}).fill('گردش کار آزمایشی');
+        await p.locator('.order-filters').getByRole('button',{name:'اقدام‌های من',exact:true}).click();
+        assert.equal(await p.locator('.order-card').count(),1);
+        await p.getByLabel('جستجوی پروژه‌ها',{exact:true}).fill('no-match-fixture');
+        assert.equal(await p.locator('.order-card').count(),0);
+        await click('پاک کردن فیلترها');await fitView('project work queue');await openCase();
         await p.getByLabel('متخصص مسئول').selectOption('d10');await click('تخصیص متخصص');
         await leave();await login('متخصص','d10');
         await p.locator('.role-header-actions').getByRole('button',{name:'پیام‌ها',exact:true}).click();
