@@ -1,5 +1,6 @@
 name: CIVIL AI Studio preview compatibility
 on:
+  workflow_call:
   pull_request:
     branches: [main]
     paths:
@@ -23,6 +24,21 @@ jobs:
         with:
           node-version: '22'
           package-manager-cache: false
+      - name: Refuse missing nested lock instead of falling back to npm install
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          cp package.json package-lock.json "$tmp/"
+          mkdir "$tmp/civil-app"
+          printf '%s\n' '{"name":"civil-lock-negative-fixture","version":"1.0.0","private":true}' > "$tmp/civil-app/package.json"
+          if (cd "$tmp" && npm run postinstall > "$RUNNER_TEMP/missing-lock.log" 2>&1); then
+            echo 'FAIL: unlocked dependency installation succeeded'
+            exit 1
+          fi
+          test ! -e "$tmp/civil-app/package-lock.json"
+          echo 'PASS: missing nested lock fails closed'
       - name: Install through the root wrapper without changing either lockfile
         run: |
           set -eu
