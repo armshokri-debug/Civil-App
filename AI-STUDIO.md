@@ -1,0 +1,11 @@
+# CIVIL — AI Studio development preview
+The authoritative repository is this existing CIVIL GitHub repository. The root package is a thin development launcher, NOT a second app or npm workspace. All app files, the original dependency lock, migrations, Auth, storage, SFP recipe and CI remain under `civil-app/`. The root lock contains no dependency versions; npm ci at the root installs the exact nested dependency lock via the postinstall script.
+
+## Import and run
+Import the verified revision in Google AI Studio's Build mode. Run `npm ci` and `npm run dev` at the repository root (port 3000). If the hosting proxy requires an extra Vite host, use `__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS` with the exact trusted preview hostname, after verifying it; never set allowedHosts:true. Preview uses synthetic demo data only, no real credentials. Do not enable cloud mode, create Cloud SQL, change the database/provider, or deploy through AI Studio. The hosted CIVIL Pilot is a separate release boundary.
+
+## Gemini engineering rules
+Preserve all existing code and project structure; make only requested changes. Do not add npm workspaces, delete or regenerate the existing nested lock, weaken auth/security, change the database, modify CI/SFP/backup/deployment files, or replace the UI without explicit approval. No secrets or real user data in AI Studio. Keep the demo and operational paths separate. Run tests and review diffs. The AI Studio preview is not a production release.
+
+## Safe synchronization
+GitHub main is authoritative. Import the latest accepted main. If AI Studio offers a normal pull/push, inspect the exact direction and target before use; do not force-push, directly modify main, or create another repository. If the interface offers only Force push or new repository, use Export > Download ZIP. Compare paths and Git blob hashes against the exact starting commit, reject unapproved deletions/changes, apply approved files on a review branch in this same repository, and require green CI before an owner-authorized merge. Never treat matching file contents as proof of matching Git ancestry. ZIP exports can omit lockfiles; never interpret omission as approval to delete. Re-import the updated accepted source if native pull is unavailable. This is a safe review-based alternative, not a guarantee of automatic two-way sync.
