@@ -82,6 +82,13 @@ export async function verifyCloudBrowser({url,key,owner,expert,other,admin,owner
   assert.equal(await p.getByRole('button').filter({hasText:title}).count(),0);
   await leave();
   await enter(admin,adminPassword,'admin');
+  mark('authorized-project-work-queue');
+  await p.getByLabel('جستجوی پروژه‌ها',{exact:true}).fill(title);
+  await button('اقدام‌های من').click();
+  assert.equal(await p.locator('.civil-cloud-case').count(),1);
+  await p.getByLabel('جستجوی پروژه‌ها',{exact:true}).fill('no-match-fixture');
+  assert.equal(await p.locator('.civil-cloud-case').count(),0);
+  await button('پاک کردن فیلترها').click();
   await open();await action('assign');await leave();
   await enter(expert,expert.password,'expert');
   await open();await action('accept');await open();await action('quote','350');await leave();
