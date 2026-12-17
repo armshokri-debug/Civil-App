@@ -1,0 +1,58 @@
+name: CIVIL AI Studio preview compatibility
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'package.json'
+      - 'package-lock.json'
+      - '.gitignore'
+      - 'AI-STUDIO.md'
+      - '.github/workflows/ai-studio-preview.yml'
+      - 'civil-app/**'
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Install through the root wrapper without changing either lockfile
+        run: |
+          set -eu
+          npm ci --no-audit --no-fund
+          git diff --exit-code -- package-lock.json civil-app/package-lock.json civil-app/package.json
+          test -d civil-app/node_modules
+      - name: Verify demo and synthetic cloud builds using the same application
+        run: |
+          set -eu
+          npm test
+          npm run build -- --base=./
+          test -s civil-app/dist/index.html
+          test -s civil-app/dist/assets/villa.webp
+          VITE_CIVIL_API_URL=http://127.0.0.1:54321 VITE_CIVIL_PUBLIC_KEY=sb_publishable_civil_build_fixture VITE_CIVIL_INVITE_SEND=0 npm run build -- --mode cloud --base=./
+          test -s civil-app/dist-cloud/index.html
+          git diff --exit-code -- package-lock.json civil-app/package-lock.json
+      - name: Exercise port 3000 and narrow preview-host allowlist
+        shell: bash
+        run: |
+          set -euo pipefail
+          __VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS=civil-preview.example.test npm run dev > "$RUNNER_TEMP/civil-preview.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          ready=0
+          for i in $(seq 1 30); do
+            if curl -fsS --max-time 2 http://127.0.0.1:3000/ -o "$RUNNER_TEMP/civil-index.html"; then ready=1; break; fi
+            sleep 1
+          done
+          test "$ready" = 1
+          grep -q 'id="root"' "$RUNNER_TEMP/civil-index.html"
+          curl -fsS --max-time 5 -H 'Host: civil-preview.example.test' http://127.0.0.1:3000/ -o /dev/null
+          test "$(curl -sS --max-time 5 -H 'Host: untrusted.example.test' -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/)" = 403
+          echo 'PASS: port 3000, exact preview host, untrusted host denied'
