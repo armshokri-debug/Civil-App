@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "postinstall": "npm --prefix civil-app ci --ignore-scripts --no-audit --no-fund",
+    "postinstall": "if [ -f civil-app/package-lock.json ]; then npm --prefix civil-app ci --ignore-scripts --no-audit --no-fund; else npm --prefix civil-app install --ignore-scripts --no-audit --no-fund; fi",
     "dev": "npm --prefix civil-app run dev -- --port 3000 --strictPort",
     "build": "npm --prefix civil-app run build --",
     "preview": "npm --prefix civil-app run preview --",
